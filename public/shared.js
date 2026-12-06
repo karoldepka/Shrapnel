@@ -1102,7 +1102,11 @@
       const seg = Math.hypot(ax - A.x, ay - A.y);
       if (seg < 2.5 || r.anchors.length > 60) break;
       const cr = (ax - A.x) * (b.y - ay) - (ay - A.y) * (b.x - ax);
-      r.anchors.push({ x: ax, y: ay, s: Math.sign(cr) || 1 });
+      // bent around a moving platform's corner: the bend point rides along with it
+      const mi = T.movers.length ? T.moverAt(h.x, h.y, 3) : -1;
+      r.anchors.push(mi >= 0
+        ? { x: ax, y: ay, s: Math.sign(cr) || 1, m: mi, ox: ax - T.movers[mi].x, oy: ay - T.movers[mi].y }
+        : { x: ax, y: ay, s: Math.sign(cr) || 1 });
       r.len = Math.max(4, r.len - seg);
     }
     while (r.anchors.length > 1) {
@@ -1121,8 +1125,18 @@
   function checkRopeAnchors(T, b) {
     const r = b.rope, a = r.anchors;
     if (!a.length) return;
-    const h = a[0];
-    if (h.m !== undefined && T.movers[h.m]) { h.x = T.movers[h.m].x + h.ox; h.y = T.movers[h.m].y + h.oy; }
+    // anchors on moving platforms (the hook and any bend points) follow them; the rope keeps its total
+    // length, so whatever the bent part gains or loses comes out of the free end
+    let moved = false;
+    for (const p of a) if (p.m !== undefined && T.movers[p.m]) moved = true;
+    if (moved) {
+      const total = ropeFixedLength(b) + r.len;
+      for (const p of a) {
+        const M = p.m !== undefined && T.movers[p.m];
+        if (M) { p.x = M.x + p.ox; p.y = M.y + p.oy; }
+      }
+      r.len = Math.max(4, Math.min(C.ROPE_MAX, total - ropeFixedLength(b)));
+    }
     if (!T.circleHit(a[0].x, a[0].y, 7)) { resetRope(b); b.ropeSnapped = true; return; }
     for (let i = a.length - 1; i >= 1; i--) {
       if (T.circleHit(a[i].x, a[i].y, 7)) continue;
