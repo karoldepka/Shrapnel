@@ -44,8 +44,8 @@ let seed, terrain, carves, style = -1, mapStart = Date.now();
 let cfg = S.cleanSettings({});
 let mode = cfg.mode;
 const GEM_GRAB = 50;   // pickup distance from a player's centre
-const GEM_MAGNET = 130; // loose crystals closer than this fly to the player
-const BIG_GRAB = 72, BIG_MAGNET = 180; // big crystals are easier to grab
+const BIG_GRAB = 72; // big crystals are easier to grab
+// loose crystals closer than cfg.magnet px fly to the player (big ones from 1.4x further); 0 = off
 let roundOverAt = 0;
 let roundStart = Date.now(), roundEndAt = 0;
 const TEAM_COLORS = ['#e8453c', '#3d8bfd'], TEAM_NAMES = ['Red', 'Blue'];
@@ -425,7 +425,7 @@ function updateGems(dt) {
     if (g.age < 0.15) continue;
     // magnet: loose crystals close to a player fly to them
     const big = g.v >= 3, grab = g.spill ? (big ? 24 : 18) : big ? BIG_GRAB : GEM_GRAB;
-    let near = null, nd = g.spill ? 0 : big ? BIG_MAGNET : GEM_MAGNET; // spilled crystals: no magnet
+    let near = null, nd = g.spill ? 0 : (cfg.magnet || 0) * (big ? 1.4 : 1); // spilled crystals: never pulled
     for (const p of players.values()) {
       if (!p.alive) continue;
       const d = Math.hypot(p.x - g.x, p.y - g.y);

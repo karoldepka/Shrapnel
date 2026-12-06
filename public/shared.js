@@ -136,6 +136,7 @@
     { key: 'shield', label: 'Shield % per crystal', def: 0, only: 'harvest', num: [0, 100], unit: '%', ch: [[0, 'Off'], [1, '1% per crystal'], [2, '2% per crystal'], [3, '3% per crystal']] },
     { key: 'ff', label: 'Friendly fire', def: 0, only: 'ctf', ch: [[0, 'Off'], [1, 'On']] },
     { key: 'regen', label: 'Health regen (HP/s)', def: 0, num: [0, 100], unit: ' HP/s', ch: [[0, 'Off'], [1, 'Slow'], [3, 'Normal'], [8, 'Fast']] },
+    { key: 'magnet', label: 'Crystal magnet range', def: 0, only: 'harvest', num: [0, 800], int: true, unit: ' px', ch: [[0, 'Off'], [60, 'Short'], [130, 'Normal'], [220, 'Long']] },
     { key: 'powerups', label: 'Power-ups', def: 2, num: [0, 20], int: true, ch: [[0, 'Off'], [1, 'Rare'], [2, 'Some'], [4, 'Lots']] },
     { key: 'barrels', label: 'Explosive barrels', def: 6, num: [0, 40], int: true, ch: [[0, 'Off'], [3, 'Few'], [6, 'Some'], [12, 'Lots']] },
     { key: 'armor', label: 'Armor pickups', def: 0, num: [0, 40], int: true, ch: [[0, 'Off'], [2, 'A little'], [4, 'Some'], [7, 'Lots']] },
