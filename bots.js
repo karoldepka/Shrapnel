@@ -256,7 +256,7 @@ module.exports = function createBots(api) {
             // a buried crystal behind steel can't be dug out from here: skip it
             if (g.embedded && Math.hypot(g.x - b.x, g.y - b.y) < DIG_REACH && hardOnLine(T, b.x, b.y, g.x, g.y)) { ai.badGems.set(g.id, tnow + 6000); continue; }
             // loose crystals (dropped by the dead, or lying around) are the juiciest: chase those first
-            const s = Math.hypot(g.x - b.x, (g.y - b.y) * 1.4) * (g.embedded ? 1 : 0.35) * (g.v >= 3 ? 0.6 : 1);
+            const s = Math.hypot(g.x - b.x, (g.y - b.y) * 1.4) * (g.embedded ? 1 : g.spill ? 0.2 : 0.35) * (g.v >= 3 ? 0.6 : 1);
             if (s < gs) { gs = s; ai.gem = g; }
           }
           if (ai.gem) {

@@ -1040,7 +1040,7 @@
       gseen.add(g[0]);
       let gm = gems.get(g[0]);
       if (!gm) { gm = { id: g[0], x: g[1], y: g[2] }; gems.set(g[0], gm); }
-      gm.tx = g[1]; gm.ty = g[2]; gm.v = g[3]; gm.embedded = g[4];
+      gm.tx = g[1]; gm.ty = g[2]; gm.v = g[3]; gm.embedded = g[4]; gm.spill = g[5];
     }
     for (const id of gems.keys()) if (!gseen.has(id)) gems.delete(id);
     flags.length = 0;
@@ -1116,6 +1116,10 @@
         sfx.shatter(m.x, m.y);
         for (let i = 0; i < 10; i++) particles.push({ type: 'spark', x: m.x, y: m.y, vx: rand(-140, 140), vy: rand(-180, 20), life: 0.45, max: 0.45, size: 1.4, grav: 0.8, color: '#bfe6a8' });
         for (let i = 0; i < 14; i++) { const life = rand(0.3, 0.6); particles.push({ type: 'flame', x: m.x + rand(-6, 6), y: m.y + rand(-4, 2), vx: rand(-90, 90), vy: rand(-120, -20), life, max: life, size: 2, grav: 0 }); }
+        break;
+      case 'spill':
+        particles.push({ type: 'text', x: m.x, y: m.y - 30, vx: 0, vy: -25, life: 2, max: 2, text: `◆ ${m.n} up for grabs!`, color: '#ffe08a', grav: 0 });
+        bell(volAt(m.x, m.y) * 0.08, 1568, 0.5); bell(volAt(m.x, m.y) * 0.06, 2093, 0.5, 0.08);
         break;
       case 'clank':
         sfx.clank(m.x, m.y);
@@ -2157,6 +2161,10 @@
     gl.addColorStop(1, `rgba(${P.rgb},0)`);
     ctx.fillStyle = gl;
     ctx.beginPath(); ctx.arc(0, 0, s * 5, 0, TAU); ctx.fill();
+    if (g.spill) { // loot from a dead player: gold twinkles (no magnet: you have to touch it)
+      ctx.fillStyle = `rgba(255,220,120,${0.6 + 0.4 * Math.sin(time * 9 + g.id)})`;
+      for (let k = 0; k < 3; k++) { const a = time * 2.5 + g.id + (k * TAU) / 3, d = s * 1.8; ctx.fillRect(Math.cos(a) * d - 1, Math.sin(a) * d - 1, 2, 2); }
+    }
     if (g.embedded) { // pulsing ring marks crystals still stuck in the rock
       const ph = (time * 0.9 + g.id * 0.37) % 1;
       ctx.strokeStyle = `rgba(${P.rgb},${0.9 * (1 - ph)})`; ctx.lineWidth = 1.5;

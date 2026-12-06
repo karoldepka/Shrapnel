@@ -302,11 +302,13 @@ function placeBuriedGem() {
 }
 
 function dropGems(x, y, total) {
-  const pieces = Math.min(8, total);
+  // a dead player's crystals scatter widely and don't fly to anyone: you have to go and touch each one
+  const pieces = Math.min(12, total);
+  if (total > 0) broadcast({ t: 'fx', k: 'spill', x: Math.round(x), y: Math.round(y), n: total });
   for (let i = 0; i < pieces; i++) {
     const v = Math.floor(total / pieces) + (i < total % pieces ? 1 : 0);
-    const a = -Math.PI / 2 + rand(-1.2, 1.2), sp = rand(120, 280);
-    gems.push({ id: nextGemId++, x, y: y - 4, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, v, embedded: false, age: 0 });
+    const a = -Math.PI / 2 + rand(-1.3, 1.3), sp = rand(160, 380);
+    gems.push({ id: nextGemId++, x, y: y - 4, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, v, embedded: false, age: 0, spill: true });
   }
 }
 
@@ -341,8 +343,8 @@ function updateGems(dt) {
     }
     if (g.age < 0.15) continue;
     // magnet: loose crystals close to a player fly to them
-    const big = g.v >= 3, grab = big ? BIG_GRAB : GEM_GRAB;
-    let near = null, nd = big ? BIG_MAGNET : GEM_MAGNET;
+    const big = g.v >= 3, grab = g.spill ? (big ? 24 : 18) : big ? BIG_GRAB : GEM_GRAB;
+    let near = null, nd = g.spill ? 0 : big ? BIG_MAGNET : GEM_MAGNET; // spilled crystals: no magnet
     for (const p of players.values()) {
       if (!p.alive) continue;
       const d = Math.hypot(p.x - g.x, p.y - g.y);
@@ -1216,7 +1218,7 @@ function snapshot() {
     p: ps,
     pr: projectiles.map((q) => [q.id, q.type === 'vortexDone' ? 'vortex' : q.type, r1(q.x), r1(q.y), r1(q.vx), r1(q.vy), q.fuse ? r1(q.fuse - q.age) : -1, q.owner, q.flag || 0]),
     cr: crates.map((c) => [c.id, r1(c.x), r1(c.y), c.landed ? 1 : 0]),
-    gm: mode === 'harvest' ? gems.map((g) => [g.id, r1(g.x), r1(g.y), g.v, g.embedded ? 1 : 0]) : null,
+    gm: mode === 'harvest' ? gems.map((g) => [g.id, r1(g.x), r1(g.y), g.v, g.embedded ? 1 : 0, g.spill ? 1 : 0]) : null,
     fg: mode === 'ctf' ? flags.map((f) => [f.team, r1(f.x), r1(f.y), f.carrier, f.home ? 1 : 0, r1(f.hx), r1(f.hy)]) : null,
     ts: mode === 'ctf' ? teamScore : null,
     ar: armors.filter((a) => !a.taken).map((a) => [a.id, r1(a.x), r1(a.y)]),
