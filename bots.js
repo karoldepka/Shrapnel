@@ -13,9 +13,28 @@ const DIFFICULTY = {
   normal: { aimErr: 0.05, powErr: 0.05, react: [0.9, 1.6], accept: 1 },
   hard: { aimErr: 0.018, powErr: 0.02, react: [0.45, 0.9], accept: 0.8 },
 };
-const MAX_BOTS = 8;
+const MAX_BOTS = 50;
 
 const rand = (a, b) => a + Math.random() * (b - a);
+const clampX = (x) => Math.max(120, Math.min(C.MAP_W - 120, x));
+const DIG_REACH = 320;
+const MG = WEAPONS.findIndex((w) => w.key === 'mg');
+const SHOTGUN = WEAPONS.findIndex((w) => w.key === 'shotgun');
+const LASER = WEAPONS.findIndex((w) => w.key === 'laser');
+const MISSILE = WEAPONS.findIndex((w) => w.key === 'missile');
+const FLAME = WEAPONS.findIndex((w) => w.key === 'flame');
+const SNIPER = WEAPONS.findIndex((w) => w.key === 'sniper');
+const ROCKETS = WEAPONS.findIndex((w) => w.key === 'rockets');
+const hot = (p, wi) => !!(p.locked && p.locked[wi]) || ((p.heat && p.heat[wi]) || 0) > 0.7;
+// Steel (indestructible terrain or a moving platform) on the straight line between two points
+// (only the first maxLen px are checked). Bots never try to dig through it.
+function steelOnLine(T, x0, y0, x1, y1, maxLen) {
+  const d = Math.hypot(x1 - x0, y1 - y0);
+  if (d < 1) return T.matAt(x0, y0) === 2;
+  const len = Math.min(d, maxLen || d);
+  for (let t = 0; t <= len; t += 5) if (T.matAt(x0 + ((x1 - x0) * t) / d, y0 + ((y1 - y0) * t) / d) === 2) return true;
+  return false;
+}
 const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
 
 // Mirror of the server's projectile motion. Returns where it explodes and how close that is to the target.
@@ -60,7 +79,8 @@ module.exports = function createBots(api) {
   function makeBot() {
     const used = new Set([...api.players.values()].map((p) => p.name));
     const free = NAMES.filter((n) => !used.has('Bot ' + n));
-    const name = 'Bot ' + (free.length ? free[(Math.random() * free.length) | 0] : 'Ninja');
+    let name = free.length ? 'Bot ' + free[(Math.random() * free.length) | 0] : '';
+    for (let k = 2; !name; k++) { const n = 'Bot ' + NAMES[(Math.random() * NAMES.length) | 0] + ' ' + k; if (!used.has(n)) name = n; }
     const p = api.addPlayer({ bot: true, name, color: COLORS[(Math.random() * COLORS.length) | 0] });
     p.ai = { thinkT: 0, aimT: rand(1, 2), pending: null, ropeT: 0, ropeCd: 0, stuckT: 0, lastX: 0, goal: null, target: 0, wander: null, wanderT: 0 };
   }
@@ -85,12 +105,26 @@ module.exports = function createBots(api) {
     const dist = Math.hypot(dx, dy);
     const los = !T.raycast(b.x, b.y, tgt.x, tgt.y, R + 3, R + 1);
     const direct = Math.atan2(dy, dx);
-    if (dist < 200 && los && cdReady(p, 2)) return { w: 2, angle: direct + gauss() * D.aimErr, power: 1 };
-    if (los && dist < 850 && p.laserEnergy > 0.6 && Math.random() < 0.5) return { w: 5, angle: direct, power: 1, hold: rand(0.5, 1.3), aimOff: gauss() * D.aimErr };
-    if (los && dist > 250 && cdReady(p, 4) && Math.random() < 0.35) return { w: 4, angle: direct, power: 1 };
-    if (dist > 1100) return null;
 
-    const order = Math.random() < 0.25 ? [3, 0, 1] : Math.random() < 0.5 ? [0, 1, 3] : [1, 0, 3];
+    // Rate the direct-fire weapons for this situation (range + line of sight + what's ready).
+    let bestDirect = null;
+    const consider = (score, plan) => { score *= rand(0.85, 1.15); if (!bestDirect || score > bestDirect.score) bestDirect = { score, plan }; };
+    if (los) {
+      if (dist < 190 && (p.fuel ?? 1) > 0.35) consider(dist < 120 ? 10.5 : 7.5, { w: FLAME, angle: direct, power: 1, hold: rand(0.8, 1.6), aimOff: gauss() * D.aimErr * 0.5 });
+      if (dist < 240 && cdReady(p, SHOTGUN)) consider(dist < 130 ? 10 : 7, { w: SHOTGUN, angle: direct + gauss() * D.aimErr, power: 1 });
+      if (dist < 620 && !hot(p, MG)) consider(dist < 350 ? 8 : 5.5, { w: MG, angle: direct, power: 1, hold: rand(0.6, 1.4), aimOff: gauss() * D.aimErr });
+      if (dist > 140 && dist < 520 && !hot(p, ROCKETS)) consider(dist < 350 ? 8.5 : 6, { w: ROCKETS, angle: direct, power: 1, hold: rand(0.5, 1.1), aimOff: gauss() * D.aimErr });
+      if (dist > 380 && cdReady(p, SNIPER)) consider(dist > 700 ? 9 : 7, { w: SNIPER, angle: direct + gauss() * D.aimErr * 0.6, power: 1 });
+      if (dist > 160 && dist < 880 && p.laserEnergy > 0.5) consider(dist > 450 ? 7.5 : 5, { w: LASER, angle: direct, power: 1, hold: rand(0.6, 1.3), aimOff: gauss() * D.aimErr });
+      if (dist > 320 && cdReady(p, MISSILE)) consider(dist > 600 ? 7 : 4.5, { w: MISSILE, angle: direct, power: 1 });
+    }
+    // Artillery is worth the planning when nothing direct is good: the target is behind cover, or far.
+    const artilleryValue = !los ? 9 : dist < 250 ? 3 : dist < 600 ? 6 : 6.5;
+    if (bestDirect && bestDirect.score >= artilleryValue) return bestDirect.plan;
+    if (dist > 1100) return bestDirect ? bestDirect.plan : null;
+
+    // behind cover, bouncing grenades and cluster bombs get around corners; in the open the bazooka is quickest
+    const order = !los ? (Math.random() < 0.5 ? [1, 3, 0] : [3, 1, 0]) : Math.random() < 0.7 ? [0, 1, 3] : [1, 0, 3];
     for (const wi of order) {
       if (!cdReady(p, wi)) continue;
       const w = WEAPONS[wi];
@@ -101,10 +135,11 @@ module.exports = function createBots(api) {
         return r.d + pw * 3;
       };
       let best = null;
-      const N = 40;
+      const N = 28;
       for (let i = 0; i < N; i++) {
         const ang = -Math.PI + ((i + 0.5) * 2 * Math.PI) / N;
-        for (const pw of [0.3, 0.45, 0.6, 0.75, 0.9, 1]) {
+        if (Math.sin(ang) > 0.5) continue; // never lob straight down
+        for (const pw of [0.32, 0.5, 0.68, 0.84, 1]) {
           const s = evalShot(ang, pw);
           if (s !== null && (!best || s < best.s)) best = { s, ang, pw };
         }
@@ -124,7 +159,7 @@ module.exports = function createBots(api) {
         return { w: wi, angle: best.ang + gauss() * D.aimErr, power: Math.max(0, Math.min(1, best.pw + gauss() * D.powErr)) };
       }
     }
-    return null;
+    return bestDirect ? bestDirect.plan : null; // no artillery solution: fall back to the best direct option
   }
 
   // ------------------------------------------------------------ movement helpers
@@ -164,13 +199,14 @@ module.exports = function createBots(api) {
     const b = p.body;
     const ai = p.ai;
     const D = DIFFICULTY[difficulty];
-    ai.thinkT -= dt; ai.aimT -= dt; ai.ropeCd -= dt; ai.wanderT -= dt;
+    ai.thinkT -= dt; ai.aimT -= dt; ai.ropeCd -= dt; ai.wanderT -= dt; ai.strafeT = (ai.strafeT || 0) - dt; ai.jumpCd = (ai.jumpCd || 0) - dt;
 
     if (ai.thinkT <= 0) {
       ai.thinkT = rand(0.3, 0.5);
       let best = null, bs = 1e9;
+      const ctf = api.mode() === 'ctf';
       for (const q of api.players.values()) {
-        if (q === p || !q.alive || !q.joined) continue;
+        if (q === p || !q.alive || !q.joined || (ctf && q.team === p.team)) continue;
         const d = Math.hypot(q.x - b.x, q.y - b.y);
         const vis = !T.raycast(b.x, b.y, q.x, q.y, R + 2, R + 2);
         const s = d * (vis ? 1 : 1.5) * (q.bot ? 1.15 : 1);
@@ -179,35 +215,71 @@ module.exports = function createBots(api) {
       ai.target = best ? best.id : 0;
       ai.goal = null;
       ai.gem = null;
+      ai.flagGoal = false;
       // Harvester: dig for crystals unless an enemy is close and in sight
       if (api.mode() === 'harvest') {
-        const fight = best && Math.hypot(best.x - b.x, best.y - b.y) < 360 && !T.raycast(b.x, b.y, best.x, best.y, R + 2, R + 2);
+        const fight = best && Math.hypot(best.x - b.x, best.y - b.y) < 200 && !T.raycast(b.x, b.y, best.x, best.y, R + 2, R + 2);
         if (!fight) {
           let gs = 1e9;
+          const tnow = Date.now();
+          ai.badGems = ai.badGems || new Map();
           for (const g of api.gems()) {
-            if (g.dead || g.y > C.WATER_Y - 10) continue;
-            const s = Math.hypot(g.x - b.x, g.y - b.y) * (g.embedded ? 1 : 0.45) * (g.v >= 3 ? 0.7 : 1);
+            if (g.dead || g.y > C.WATER_Y - 10 || (ai.badGems.get(g.id) || 0) > tnow) continue;
+            // a buried crystal behind steel can't be dug out from here: skip it
+            if (g.embedded && Math.hypot(g.x - b.x, g.y - b.y) < DIG_REACH && steelOnLine(T, b.x, b.y, g.x, g.y)) { ai.badGems.set(g.id, tnow + 6000); continue; }
+            // loose crystals (dropped by the dead, or lying around) are the juiciest: chase those first
+            const s = Math.hypot(g.x - b.x, (g.y - b.y) * 1.4) * (g.embedded ? 1 : 0.35) * (g.v >= 3 ? 0.6 : 1);
             if (s < gs) { gs = s; ai.gem = g; }
           }
           if (ai.gem) {
             ai.target = 0;
-            const d = Math.hypot(ai.gem.x - b.x, ai.gem.y - b.y);
-            // walk to loose gems; for buried ones get close enough to blast or dig
-            if (!ai.gem.embedded || d > 260 || d < 140) ai.goal = { x: ai.gem.x, y: ai.gem.y };
+            ai.goal = { x: ai.gem.x, y: ai.gem.y }; // walk to it; buried ones get dug out once close
           }
         }
       }
-      if (p.hp < 55) {
+      // Capture the flag: carry their flag home, chase whoever has ours, return ours, or go get theirs
+      if (ctf && p.team >= 0) {
+        const flags = api.flags(), mine = flags.find((f) => f.team === p.team), theirs = flags.find((f) => f.team !== p.team);
+        ai.flagRun = false;
+        if (mine && theirs) {
+          const before = ai.goal;
+          const fight = best && Math.hypot(best.x - b.x, best.y - b.y) < 220 && !T.raycast(b.x, b.y, best.x, best.y, R + 2, R + 2);
+          if (theirs.carrier === p.id) { ai.goal = { x: mine.hx, y: mine.hy }; ai.flagRun = true; }
+          else if (mine.carrier) { const c = api.players.get(mine.carrier); if (c) { ai.target = c.id; ai.goal = { x: c.x, y: c.y }; } }
+          else if (!mine.home && Math.hypot(mine.x - b.x, mine.y - b.y) < 900) ai.goal = { x: mine.x, y: mine.y };
+          else if (!fight && !theirs.carrier && (p.id % 3 !== 0 || Math.hypot(theirs.x - b.x, theirs.y - b.y) < 700)) ai.goal = { x: theirs.x, y: theirs.y };
+          else if (!fight && theirs.carrier) { const c = api.players.get(theirs.carrier); if (c) ai.goal = { x: c.x + (b.x < c.x ? -60 : 60), y: c.y }; } // escort
+          else if (!fight && p.id % 3 === 0) ai.goal = { x: mine.hx + (p.team === 0 ? 120 : -120), y: mine.hy }; // defender
+          ai.flagGoal = ai.goal !== before && !mine.carrier && !(theirs.carrier && theirs.carrier !== p.id);
+        }
+      }
+      if ((p.armor || 0) < 40 && !ai.flagRun) {
+        let ad = 450;
+        for (const a of api.armors()) {
+          if (a.taken) continue;
+          const d = Math.hypot(a.x - b.x, a.y - b.y);
+          if (d < ad) { ad = d; ai.goal = { x: a.x, y: a.y }; }
+        }
+      }
+      if (p.hp < 55 && !ai.flagRun) {
         let cd = 1e9;
         for (const c of api.crates()) {
           const d = Math.hypot(c.x - b.x, c.y - b.y);
-          if (c.landed && d < 900 && d < cd) { cd = d; ai.goal = { x: c.x, y: c.y }; }
+          if (c.landed && d < 900 && d < cd) { cd = d; ai.goal = { x: c.x, y: c.y }; ai.gem = null; } // heal first
         }
       }
       if (!ai.goal && best && !ai.gem) {
         const d = Math.hypot(best.x - b.x, best.y - b.y);
         if (d > 450) ai.goal = { x: best.x, y: best.y };
         else if (d < 90) ai.goal = { x: b.x + Math.sign(b.x - best.x || 1) * 150, y: b.y };
+        else {
+          // in range: keep strafing around instead of standing still
+          if (!ai.strafe || ai.strafeT <= 0 || Math.abs(ai.strafe.x - b.x) < 25) {
+            ai.strafe = { x: clampX(b.x + (Math.random() < 0.5 ? -1 : 1) * rand(90, 240)), y: b.y };
+            ai.strafeT = rand(1.5, 3);
+          }
+          ai.goal = ai.strafe;
+        }
       }
       if (!ai.goal && !best && !ai.gem) {
         if (!ai.wander || ai.wanderT <= 0 || Math.abs(ai.wander.x - b.x) < 40) {
@@ -224,7 +296,8 @@ module.exports = function createBots(api) {
 
     // ---- weapons
     p.digOn = false;
-    if (ai.pending && ai.pending.w === 5) {
+    p.flameOn = false;
+    if (ai.pending && ai.pending.w === LASER) {
       // continuous laser: sweep the beam over the target with a drifting aim error
       const pend = ai.pending;
       p.weapon = 5;
@@ -235,6 +308,30 @@ module.exports = function createBots(api) {
       }
       p.laserOn = pend.hold > 0 && p.laserEnergy > 0 && !!tgt && tgt.alive;
       if (!p.laserOn) { ai.pending = null; ai.aimT = rand(D.react[0], D.react[1]); }
+    } else if (ai.pending && ai.pending.w === FLAME) {
+      // flamethrower: hose the target down while it's close
+      const pend = ai.pending;
+      p.weapon = FLAME;
+      pend.hold -= dt;
+      if (tgt && tgt.alive) {
+        pend.aimOff = pend.aimOff * Math.pow(0.3, dt) + gauss() * D.aimErr * dt * 2;
+        p.aim = Math.atan2(tgt.y - b.y, tgt.x - b.x) + pend.aimOff;
+      }
+      const close = tgt && tgt.alive && Math.hypot(tgt.x - b.x, tgt.y - b.y) < 230;
+      p.flameOn = pend.hold > 0 && (p.fuel ?? 1) > 0 && close;
+      if (!p.flameOn) { ai.pending = null; ai.aimT = rand(D.react[0], D.react[1]); }
+    } else if (ai.pending && (ai.pending.w === MG || ai.pending.w === ROCKETS)) {
+      // machine gun / rocket pod burst: track the target with a drifting aim error, fire whenever ready
+      const pend = ai.pending, wi = pend.w;
+      p.weapon = wi;
+      pend.hold -= dt;
+      const locked = p.locked && p.locked[wi];
+      if (tgt && tgt.alive) {
+        pend.aimOff = pend.aimOff * Math.pow(0.3, dt) + gauss() * D.aimErr * dt * 4;
+        p.aim = Math.atan2(tgt.y - b.y, tgt.x - b.x) + pend.aimOff;
+        if (!locked && cdReady(p, wi)) api.fire(p, { w: wi, a: p.aim, p: 1, x: b.x, y: b.y });
+      }
+      if (pend.hold <= 0 || locked || !tgt || !tgt.alive) { ai.pending = null; ai.aimT = rand(D.react[0], D.react[1]); }
     } else if (ai.pending) {
       const pend = ai.pending;
       p.aim = pend.angle;
@@ -249,16 +346,21 @@ module.exports = function createBots(api) {
     } else {
       p.charge = 0;
       if (ai.gem && ai.gem.dead) ai.gem = null;
-      // shoot at the enemy, or blast open a buried crystal that is in range
+      // close to a buried crystal: tunnel straight to it (digging pushes the bot forward)
       const gemD = ai.gem ? Math.hypot(ai.gem.x - b.x, ai.gem.y - b.y) : 1e9;
-      // close to a buried crystal: dig to it instead of shooting
-      p.digOn = !tgt && !!ai.gem && ai.gem.embedded && gemD < 140;
+      p.digOn = !tgt && !!ai.gem && ai.gem.embedded && gemD < DIG_REACH && b.rope.state === 0;
+      if (p.digOn && steelOnLine(T, b.x, b.y, ai.gem.x, ai.gem.y, 40)) { // steel right ahead: give up on this crystal for a while
+        p.digOn = false;
+        (ai.badGems || (ai.badGems = new Map())).set(ai.gem.id, Date.now() + 8000);
+        ai.gem = null; ai.thinkT = 0;
+      }
       if (p.digOn) p.aim = Math.atan2(ai.gem.y - b.y, ai.gem.x - b.x);
-      const shootAt = tgt && tgt.alive ? tgt
-        : ai.gem && ai.gem.embedded && gemD < 480 && gemD >= 140 ? ai.gem : null;
+      const shootAt = tgt && tgt.alive ? tgt : null;
       if (shootAt) {
         p.aim = Math.atan2(shootAt.y - b.y, shootAt.x - b.x);
-        if (ai.aimT <= 0 && b.rope.state !== 1) {
+        if (ai.aimT <= 0 && b.rope.state !== 1 && planBudget <= 0) ai.aimT = rand(0.03, 0.15); // CPU budget used up this tick
+        else if (ai.aimT <= 0 && b.rope.state !== 1) {
+          planBudget--;
           const plan = planShot(T, p, b, shootAt);
           if (plan) { ai.pending = plan; p.weapon = plan.w; }
           else ai.aimT = rand(0.3, 0.6);
@@ -268,24 +370,52 @@ module.exports = function createBots(api) {
 
     // ---- movement
     const r = b.rope;
+    if (ai.gem && !ai.gem.dead) ai.goal = { x: ai.gem.x, y: ai.gem.y }; // follow it live: crystals bounce and roll
+    else if (ai.gem) { ai.gem = null; ai.thinkT = 0; }
     const goal = ai.goal;
     const gdx = goal ? goal.x - b.x : 0;
-    const want = goal && Math.abs(gdx) > 30 ? Math.sign(gdx) : 0;
+    const near = ai.gem || ai.flagGoal ? 5 : 30; // walk right onto a crystal / flag to pick it up
+    const want = goal && Math.abs(gdx) > near ? Math.sign(gdx) : 0;
     let dir = 0, up = false;
+    const gdy = goal ? goal.y - b.y : 0;
+    // progress watchdog: no real progress toward the goal for a while means walking won't get there
+    if (goal) {
+      const gd = Math.hypot(gdx, gdy);
+      if (ai.gx === undefined || Math.hypot(goal.x - ai.gx, goal.y - ai.gy) > 60 || gd < ai.bestGd - 20) {
+        ai.gx = goal.x; ai.gy = goal.y; ai.bestGd = gd; ai.noProg = 0; ai.jumps = 0;
+      } else ai.noProg += dt;
+    }
+    // something a jump can reach (a jump rises ~60 px): hop up to it, steering toward it in the air
+    const hopReach = goal && gdy < -12 && gdy > -58 && Math.abs(gdx) < 90;
+    if (hopReach && b.grounded && r.state === 0 && !p.digOn && !ai.digT && ai.jumpCd <= 0 && (ai.jumps || 0) < 2) {
+      b.jumpQueued = 0.15; ai.jumpCd = 0.7; ai.jumps = (ai.jumps || 0) + 1;
+    }
+    // goal straight above/below (a ledge or a floor) or no progress: rope up to it, or dig toward it
+    const vertical = goal && Math.abs(gdx) <= (ai.gem ? 12 : 30) && Math.abs(gdy) > (ai.gem ? 14 : 25);
+    if ((vertical || ai.noProg > 2) && r.state === 0 && !ai.digT && !ai.pending && !p.digOn && !(hopReach && (ai.jumps || 0) < 2)) {
+      if (gdy < -60 && b.grounded && tryRope(T, p, b, gdx >= 0 ? 1 : -1, false)) ai.noProg = 0;
+      else if ((b.grounded || ai.noProg > 2) && !steelOnLine(T, b.x, b.y, goal.x, goal.y, 45)) { ai.digT = 1.3; ai.digToGoal = true; ai.noProg = 0; }
+      else if (tryRope(T, p, b, gdx >= 0 ? 1 : -1, false)) ai.noProg = 0; // steel in the way: go over it
+      else { ai.noProg = 0; ai.wander = null; ai.goal = null; ai.thinkT = 0; } // unreachable from here: rethink
+    }
 
-    if (r.state === 2) {
+    if (p.digOn) {
+      dir = 0; // digMove carries the bot through the rock
+    } else if (r.state === 2) {
       ai.ropeT += dt;
       dir = want || (b.vx >= 0 ? 1 : -1);
       up = r.len > 80;
       const goodLaunch = ai.ropeT > 0.5 && dir * b.vx > 200 && b.vy < 60;
-      const arrived = goal && Math.abs(gdx) < 70;
+      const arrived = goal && Math.abs(gdx) < 70 && gdy > -40;
       if ((goodLaunch || arrived || ai.ropeT > 3.5) && !(deadlyBelow(T, b.x, b.y) && ai.ropeT < 6)) {
         Phys.resetRope(b);
         ai.ropeCd = 0.3;
       }
     } else if (r.state === 0) {
       if (b.grounded) {
-        dir = ai.pending ? 0 : want;
+        // only stand still while charging a lobbed shot (its aim was planned from here)
+        dir = ai.pending && WEAPONS[ai.pending.w].charge ? 0 : want;
+        if (dir && tgt && tgt.alive && Math.random() < dt * 0.35) b.jumpQueued = 0.15; // hop now and then in a fight
         if (dir && cliffAhead(T, b, dir)) {
           dir = 0;
           tryRope(T, p, b, want, false);
@@ -294,7 +424,9 @@ module.exports = function createBots(api) {
           ai.stuckT = Math.abs(b.x - ai.lastX) < 0.4 ? ai.stuckT + dt : 0;
           if (ai.stuckT > 0.2) b.jumpQueued = 0.15;
           // still blocked after jumping: tunnel through, and if that doesn't help, rope over
-          if (ai.stuckT > 0.45 && !ai.digT) { ai.digT = 1.2; ai.digDir = dir; }
+          // (not into steel: jump or rope over that instead)
+          if (ai.stuckT > 0.45 && !ai.digT && !steelOnLine(T, b.x, b.y - 2, b.x + dir * 40, b.y - 6)) { ai.digT = 1.2; ai.digDir = dir; ai.digToGoal = false; }
+          else if (ai.stuckT > 0.45 && !ai.digT && ai.stuckT < 0.5) tryRope(T, p, b, dir, false);
           if (ai.stuckT > 1.8) { tryRope(T, p, b, dir, false); ai.stuckT = 0; }
         }
         if (want && Math.abs(gdx) > 500 && Math.random() < dt * 0.8) tryRope(T, p, b, want, false);
@@ -306,10 +438,21 @@ module.exports = function createBots(api) {
     ai.lastX = b.x;
     if (ai.digT > 0) {
       ai.digT = Math.max(0, ai.digT - dt);
+      // hit steel while digging: stop and get round it another way
+      const da = ai.digToGoal && goal ? Math.atan2(goal.y - b.y, goal.x - b.x) : ai.digDir > 0 ? -0.2 : Math.PI + 0.2;
+      if (T.matAt(b.x + Math.cos(da) * (R + 6), b.y + Math.sin(da) * (R + 6)) === 2) { ai.digT = 0; b.jumpQueued = 0.15; }
+    }
+    if (ai.digT > 0) {
       if (!ai.pending) {
         p.digOn = true;
-        p.aim = ai.digDir > 0 ? -0.2 : Math.PI + 0.2; // slightly upward so the tunnel stays walkable
-        dir = ai.digDir;
+        if (ai.digToGoal && goal) { // straight at the goal; digging carries the bot
+          p.aim = Math.atan2(goal.y - b.y, goal.x - b.x);
+          dir = 0;
+        } else {
+          // toward the crystal if that's where we're going, else slightly upward so the tunnel stays walkable
+          p.aim = ai.gem && ai.gem.embedded ? Math.atan2(ai.gem.y - b.y, ai.gem.x - b.x) : ai.digDir > 0 ? -0.2 : Math.PI + 0.2;
+          dir = ai.digDir;
+        }
       }
     }
 
@@ -324,7 +467,9 @@ module.exports = function createBots(api) {
     if (b.y > C.WATER_Y + 4) api.drown(p);
   }
 
+  let planBudget = 0;
   function update(dt) {
+    planBudget = 2; // artillery planning is costly: only a few bots may plan a shot per tick
     for (const p of api.players.values()) if (p.bot && p.alive && p.body) think(p, dt);
   }
 

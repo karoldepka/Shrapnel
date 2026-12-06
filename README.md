@@ -22,32 +22,52 @@ Open http://localhost:3000. Other players on your network join with the `network
 | W / S | Climb up or down the rope (W jumps when on the ground) |
 | Space | Jump, or let go of the rope (you keep your momentum) |
 | X (or F) / middle mouse | Dig toward the cursor. You push forward into the hole as you dig. |
-| 1–6, Q/E, mouse wheel | Switch weapon |
+| 1–9, 0, Q/E, mouse wheel | Switch weapon (0 = the 10th, the rocket pod) |
 | B / N | Add / remove a bot |
 | H | Toggle the help box |
-| K / Esc | Open the key config. Click a slot and press a key to rebind it. Bindings are saved in the browser. |
+| Esc / K | Open the menu: match and map settings, and key bindings. Click a key slot and press a key to rebind it, or pick a preset (WASD, ESDF, arrows). Bindings are saved in the browser. |
 
 ## Weapons
 
 - **Bazooka**: explodes on contact.
 - **Grenade**: bounces and has a 2.6 s fuse.
-- **Shotgun**: 6 pellets, fires instantly.
+- **Shotgun**: 6 pellets. Hold the button to keep firing.
 - **Cluster bomb**: on its fuse it bursts into 6 bomblets.
-- **Guided missile**: steers toward your mouse cursor for 6 s, and the camera follows it.
+- **Guided missile**: steers toward your mouse cursor for 6 s, and the camera follows it. Hold the button to fire again as soon as it reloads.
 - **Laser**: a continuous beam while you hold the button. It drains an energy bar and burns tunnels through terrain.
+- **Flamethrower**: a short-range stream of fire while you hold the button. It drains a fuel tank that refills when you stop. Anyone caught in it catches fire and keeps burning for 2 s. Flames stop on rock and scorch it a little.
+- **Machine gun**: fires about 12 rounds a second while you hold the button. Each bullet does 4 damage on a direct hit and chips the rock. A heat bar fills as you fire; if it overheats, the gun locks until it cools down.
+- **Sniper rifle**: a near-instant heavy slug (58 damage) with a laser sight. Hits above the shoulders are headshots (x1.6). Other players see your sight line faintly. The camera looks further ahead while it is selected.
+- **Rocket pod**: rapid little rockets with a small blast. A salvo of 10 overheats it.
 
-Health crates parachute in now and then (+40 HP). Falling in the water (or lava) kills you. If someone hit you shortly before, the kill counts for them. You respawn after 1 s.
+Health crates parachute in now and then (+40 HP). Optional armor pickups (+50 armor, absorbs 60% of damage) and health regeneration are match settings. Falling in the water (or lava) kills you. If someone hit you shortly before, the kill counts for them. You respawn after 1 s.
 
 ## Modes and maps
 
 - **Deathmatch**: score by kills.
-- **Harvester**: crystals are buried in the terrain, and some lie loose on the ground. Dig, blast or laser them loose, then touch them to collect. Dying drops half your crystals. The first to 30 wins, and a new map starts.
+- **Harvester**: crystals are buried in the terrain, lie loose on the ground, or fall from the sky (onto the roof, if the map has one). Dig, blast or laser them loose, then touch them to collect. Loose crystals near you fly into your hands; big ones from further away. Dying spills some of your crystals (a share like 50%, or a fixed number like 5). The first to reach the crystal target wins, and a new map starts. Everyone's crystal count shows above their head. Optionally, crystals give you a damage shield.
+- **Capture the flag**: two teams, Red and Blue, each with a flag at its base on its side of the map. Grab the enemy flag and touch your own flag at home with it to score. A dropped flag goes home when a teammate touches it, or by itself after 25 s. Friendly fire is off by default.
 
-Each map uses one of five styles, each with its own terrain and look: Sunset Meadows, Crystal Caverns, Red Canyon, Frozen Isles and Ashen Volcano. Set `MAP_STYLE=caverns` (or `meadow`, `canyon`, `arctic`, `volcano`) to always use one style.
+Map styles: Sunset Meadows, Crystal Caverns, Red Canyon, Frozen Isles, Ashen Volcano, Overgrown Jungle, Desert Dunes and Sky Islands. Set `MAP_STYLE=caverns` (etc.) to always use one style when the settings say Random.
+
+Terrain comes in three materials: soil, stone (explosions only take half a bite out of it) and steel (indestructible). Steel shows up as boulders, walls, ramps and girders. Maps can also have moving steel platforms (lifts, sliders and swings hanging on ropes; you ride them and can hook your rope to them), an uneven destructible roof, and no water (a steel floor instead). If the ground your rope is hooked to gets blown away, the rope lets go.
+
+**Settings**: the first player picks the match and map settings on the join screen (under "Match & map settings"). Anyone can change them in game from the Esc menu; changing the mode or a map setting starts a new round on a new map. Numeric settings have presets plus a "Custom…" entry for any value. Settings include:
+- Match: mode, time limit, crystals or captures to win, crystals lost on death, crystals on the map, respawn speed, crystals from the sky, crystal shield, friendly fire, health regen, armor pickups, name filter.
+- Map: style, land cover (% of the map that is land), land thickness, indestructible amount, water, roof, moving platforms.
+
+"Export" saves the settings, bot setup and key bindings as a JSON file (and copies it to the clipboard); "Import" loads one. When the time runs out, the player with the most crystals (Harvester) or kills (Deathmatch), or the team with more captures, wins.
 
 ## Bots
 
-The first player to join chooses the mode, the bot count (0–8) and bot skill. In game, anyone can press B or N to add or remove a bot. The `BOTS` env var sets the default count. Bots run on the server with the same physics as players. They aim artillery by simulating shots against the real terrain, swing on the rope, and dig for crystals in Harvester.
+The first player to join chooses the mode, the bot count (0–50) and bot skill. In game, anyone can press B or N to add or remove a bot. The `BOTS` env var sets the default count. Bots run on the server with the same physics as players. They pick a weapon for the situation: shotgun or machine gun up close, laser or guided missile at long range with a clear line of sight, and bouncing grenades or cluster bombs when the target is behind cover. They aim artillery by simulating shots against the real terrain, swing on the rope, and dig for crystals in Harvester. In Capture the flag they attack, defend, escort and return flags. Many bots need CPU: the server logs `[perf]` lines when its 60 Hz tick gets slow.
+
+## Docker
+
+```
+docker build -t shrapnel .
+docker run -d --name shrapnel --restart unless-stopped -p 3000:3000 shrapnel
+```
 
 ## Architecture
 

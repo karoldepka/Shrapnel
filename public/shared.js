@@ -21,12 +21,21 @@
   const WEAPONS = [
     { key: 'bazooka', name: 'Bazooka', charge: true, minSpeed: 280, maxSpeed: 1000, cooldown: 0.9, radius: 32, damage: 45 },
     { key: 'grenade', name: 'Grenade', charge: true, minSpeed: 200, maxSpeed: 780, cooldown: 1.0, radius: 36, damage: 50, fuse: 2.6 },
-    { key: 'shotgun', name: 'Shotgun', charge: false, speed: 1500, pellets: 6, spread: 0.13, cooldown: 0.75, radius: 7, damage: 10 },
+    { key: 'shotgun', name: 'Shotgun', charge: false, auto: true, speed: 1500, pellets: 6, spread: 0.13, cooldown: 0.75, radius: 7, damage: 10 },
     { key: 'cluster', name: 'Cluster Bomb', charge: true, minSpeed: 200, maxSpeed: 740, cooldown: 1.8, radius: 24, damage: 25, fuse: 2.0, bomblets: 6, bombletRadius: 18, bombletDamage: 16 },
     // steers toward the owner's mouse cursor until its fuel runs out
-    { key: 'missile', name: 'Guided Missile', charge: false, speed: 240, maxSpeed: 430, turn: 4.2, fuel: 6, cooldown: 3, radius: 30, damage: 42 },
+    { key: 'missile', name: 'Guided Missile', charge: false, auto: true, speed: 240, maxSpeed: 430, turn: 4.2, fuel: 6, cooldown: 3, radius: 30, damage: 42 },
     // continuous beam while the button is held; drains energy (full bar = `duration` s), refills in `recharge` s
     { key: 'laser', name: 'Laser', charge: false, continuous: true, range: 900, dps: 45, duration: 2.2, recharge: 4, cooldown: 0, radius: 4 },
+    // automatic fire while held; every shot adds heat (a full bar = `mag` shots), overheating locks it until it cools
+    { key: 'mg', name: 'Machine Gun', charge: false, auto: true, speed: 1700, spread: 0.045, cooldown: 0.08, damage: 4, radius: 3, mag: 45, cool: 0.45 },
+    // short-range stream of fire while held: drains a fuel tank (full = `duration` s, refills in `recharge` s);
+    // each flame puff hurts a player once, and sets them burning for `burn` s
+    { key: 'flame', name: 'Flamethrower', charge: false, stream: true, speed: 390, spread: 0.09, life: 0.55, rate: 25, damage: 2, burn: 2, burnDps: 5, duration: 3.5, recharge: 4, cooldown: 0 },
+    // near-instant heavy slug with a laser sight; hits above the shoulders do `head` x damage
+    { key: 'sniper', name: 'Sniper Rifle', charge: false, auto: true, speed: 4200, cooldown: 1.6, damage: 58, head: 1.6, radius: 4, range: 2400 },
+    // rapid-fire little rockets with a small blast; a full salvo (`mag`) overheats the pod
+    { key: 'rockets', name: 'Rocket Pod', charge: false, auto: true, speed: 760, spread: 0.07, cooldown: 0.15, radius: 15, damage: 13, mag: 10, cool: 0.38 },
   ];
 
   // ---------- deterministic noise ----------
@@ -73,17 +82,71 @@
     { key: 'canyon', name: 'Red Canyon' },
     { key: 'arctic', name: 'Frozen Isles' },
     { key: 'volcano', name: 'Ashen Volcano' },
+    { key: 'jungle', name: 'Overgrown Jungle' },
+    { key: 'dunes', name: 'Desert Dunes' },
+    { key: 'sky', name: 'Sky Islands' },
   ];
 
-  function Terrain(seed, style) {
+  // Match + map settings. Server validates against these choices, clients build their menus from them.
+  // `only`: shown for that mode only. `map`: changing it generates a new map.
+  // `num: [min, max]`: besides the listed choices any number in that range is allowed (custom entry).
+  const SETTINGS = [
+    { key: 'mode', label: 'Mode', def: 'dm', map: true, ch: [['dm', 'Deathmatch'], ['harvest', 'Harvester (crystals)'], ['ctf', 'Capture the flag (teams)']] },
+    { key: 'time', label: 'Time limit (min)', def: 0, num: [0, 600], ch: [[0, 'No limit'], [2, '2 min'], [3, '3 min'], [5, '5 min'], [10, '10 min'], [15, '15 min'], [20, '20 min'], [30, '30 min']] },
+    { key: 'target', label: 'Crystals to win', def: 30, only: 'harvest', num: [1, 100000], int: true, ch: [[10, '10'], [20, '20'], [30, '30'], [50, '50'], [75, '75'], [100, '100']] },
+    { key: 'caps', label: 'Captures to win', def: 3, only: 'ctf', num: [1, 1000], int: true, ch: [[1, '1'], [2, '2'], [3, '3'], [5, '5'], [10, '10']] },
+    { key: 'loss', label: 'Crystals lost on death', def: 50, only: 'harvest', num: [-100000, 100], int: true, ch: [[0, 'None'], [-1, '1'], [-3, '3'], [-5, '5'], [-10, '10'], [25, '25%'], [50, '50%'], [100, 'All']] },
+    { key: 'gems', label: 'Crystals on the map', def: 45, only: 'harvest', num: [0, 400], int: true, ch: [[15, 'Sparse'], [30, 'Low'], [45, 'Normal'], [70, 'High'], [110, 'Loaded']] },
+    { key: 'respawn', label: 'Crystal respawn (s)', def: 1.5, only: 'harvest', num: [0, 3600], ch: [[0, 'Never'], [5, 'Slow'], [1.5, 'Normal'], [0.6, 'Fast'], [0.2, 'Very fast']] },
+    { key: 'rain', label: 'Crystals from the sky (%)', def: 40, only: 'harvest', num: [0, 100], ch: [[0, 'None'], [40, 'Some'], [100, 'All']] },
+    { key: 'shield', label: 'Shield % per crystal', def: 0, only: 'harvest', num: [0, 100], ch: [[0, 'Off'], [1, '1% per crystal'], [2, '2% per crystal'], [3, '3% per crystal']] },
+    { key: 'ff', label: 'Friendly fire', def: 0, only: 'ctf', ch: [[0, 'Off'], [1, 'On']] },
+    { key: 'regen', label: 'Health regen (HP/s)', def: 0, num: [0, 100], ch: [[0, 'Off'], [1, 'Slow'], [3, 'Normal'], [8, 'Fast']] },
+    { key: 'armor', label: 'Armor pickups', def: 0, num: [0, 40], int: true, ch: [[0, 'Off'], [2, 'A little'], [4, 'Some'], [7, 'Lots']] },
+    { key: 'filter', label: 'Name filter', def: 1, ch: [[1, 'On'], [0, 'Off']] },
+    { key: 'style', label: 'Map style', def: -1, map: true, ch: [[-1, 'Random']].concat(STYLES.map((st, i) => [i, st.name])) },
+    { key: 'cover', label: 'Land cover (%)', def: 0, map: true, num: [0, 95], ch: [[0, 'Auto (per style)'], [15, '15%'], [25, '25%'], [35, '35%'], [50, '50%'], [65, '65%'], [80, '80%']] },
+    { key: 'land', label: 'Land thickness', def: 0, map: true, num: [-5, 5], ch: [[-2, 'Very little'], [-1, 'Less'], [0, 'Normal'], [1, 'More'], [2, 'Lots']] },
+    { key: 'hard', label: 'Indestructible', def: 1, map: true, num: [0, 6], ch: [[0, 'None'], [1, 'Some'], [2, 'Lots'], [3, 'Fortress']] },
+    { key: 'water', label: 'Water', def: 1, map: true, ch: [[1, 'On'], [0, 'Off (solid floor)']] },
+    { key: 'roof', label: 'Roof', def: 0, map: true, num: [0, 5], ch: [[0, 'Off'], [1, 'Thin'], [2, 'Thick']] },
+    { key: 'movers', label: 'Moving platforms', def: 1, map: true, num: [0, 6], ch: [[0, 'Off'], [1, 'Some'], [2, 'Lots']] },
+  ];
+  // Keep only valid choices; anything missing/invalid falls back to `base` (or the default).
+  function cleanSettings(src, base) {
+    const out = {};
+    for (const st of SETTINGS) {
+      const v = src ? src[st.key] : undefined;
+      const hit = v === undefined || v === null ? null : st.ch.find((c) => String(c[0]) === String(v));
+      let val = hit ? hit[0] : undefined;
+      if (val === undefined && st.num && v !== '' && v !== null && isFinite(Number(v))) {
+        let n = Math.max(st.num[0], Math.min(st.num[1], Number(v)));
+        n = st.int ? Math.round(n) : Math.round(n * 100) / 100;
+        val = n;
+      }
+      out[st.key] = val !== undefined ? val : base && base[st.key] !== undefined ? base[st.key] : st.def;
+    }
+    return out;
+  }
+
+  // opts: { land: -2..2, hard: 0..3, water: 0|1, roof: 0..2, movers: 0..2 } (see SETTINGS)
+  function Terrain(seed, style, opts) {
+    opts = opts || {};
     this.seed = seed >>> 0;
     this.style = STYLES[style] ? style | 0 : 0;
+    const num = (v, d) => (isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : d);
+    this.opts = { cover: num(opts.cover, 0), land: num(opts.land, 0), hard: num(opts.hard, 1), water: Number(opts.water) === 0 ? 0 : 1, roof: num(opts.roof, 0), movers: num(opts.movers, 1) };
     this.w = C.MAP_W;
     this.h = C.MAP_H;
     this.cell = CELL;
     this.nw = Math.ceil(this.w / CELL) + 1;
     this.nh = Math.ceil(this.h / CELL) + 1;
     this.f = new Float32Array(this.nw * this.nh);
+    this.mat = new Uint8Array(this.nw * this.nh); // 0 soil, 1 stone (hard to destroy), 2 steel (indestructible)
+    this.movers = [];
+    this.time = 0;
+    // there is only ever one live map per process, so the water line is global
+    C.WATER_Y = this.opts.water ? 1225 : this.h + 2000;
     this.generate();
   }
 
@@ -180,19 +243,246 @@
         return (d - 0.55) * 250;
       };
     },
+    // dense hills under a leafy canopy held up by tree trunks: ropes everywhere
+    jungle(x, s, w, h) {
+      const ef = edgeFalloff(x, w, 200);
+      const ground = 0.8 + (fbm(x / 300, 2.5, s + 77, 3) - 0.5) * 0.3;
+      const trunk = fbm(x / 45, 0.5, s + 31, 2);
+      const canopyY = 0.24 + (fbm(x / 160, 6.5, s + 61, 3) - 0.5) * 0.16;
+      return (y) => {
+        const ny = y / h;
+        let d = fbm(x / 160, y / 140, s, 4);
+        d += (ny - ground) * 2;
+        if (ny > ground - 0.1) d -= Math.max(0, 0.035 - Math.abs(fbm(x / 170, y / 110, s + 999, 3) - 0.5)) * 12;
+        const leaf = fbm(x / 80, y / 45, s + 4242, 4) - 0.42 - Math.abs(ny - canopyY) * 3.2;
+        d = Math.max(d, 0.55 + leaf * 1.8);
+        if (ny > canopyY && ny < ground + 0.05) d = Math.max(d, 0.55 + (trunk - 0.74) * 3);
+        d -= ef * ef * 1.1;
+        if (y < 70) d -= (70 - y) / 70;
+        return (d - 0.55) * 250;
+      };
+    },
+    // long smooth sand dunes over buried rock caves, with a few mesas poking out
+    dunes(x, s, w, h) {
+      const ef = edgeFalloff(x, w, 200);
+      const ground = 0.9 - fbm(x / 520, 1.5, s + 7, 2) * 0.34 - fbm(x / 150, 4.5, s + 9, 2) * 0.1;
+      const mesa = fbm(x / 90, 3.3, s + 99, 2);
+      return (y) => {
+        const ny = y / h;
+        let d = (ny - ground) * h;
+        if (ny > ground + 0.06) d -= Math.max(0, fbm(x / 120, y / 60, s + 4242, 3) - 0.6) * 500;
+        if (ny > ground - 0.22 && ny < ground + 0.02) d = Math.max(d, Math.min((mesa - 0.72) * 400, (ny - (ground - 0.22)) * h));
+        d -= ef * ef * 220;
+        return d;
+      };
+    },
+    // rows of floating islands over a long drop
+    sky(x, s, w, h) {
+      const ef = edgeFalloff(x, w, 160);
+      const shift = fbm(x / 400, 0.5, s + 3, 2) * 0.8;
+      return (y) => {
+        const ny = y / h;
+        if (y < 70) return -40;
+        const t = ny * 3.6 + shift;
+        const band = Math.abs(t - Math.floor(t) - 0.45);
+        let d = fbm(x / 150, y / 80, s, 5) + 0.2 - band * 0.9;
+        d += (fbm(x / 260, y / 260, s + 77, 2) - 0.5) * 0.5;
+        if (ny > 0.84) d -= (ny - 0.84) * 6;
+        d -= ef * ef;
+        return (d - 0.6) * 250;
+      };
+    },
   };
 
   const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
+  // Separable box blur (two passes ~ a Gaussian) over the field, edges clamped.
+  function smoothField(a, nw, nh, r, passes) {
+    const t = new Float32Array(a.length), n = 2 * r + 1;
+    for (let p = 0; p < passes; p++) {
+      for (let j = 0; j < nh; j++) {
+        const row = j * nw;
+        let sum = 0;
+        for (let k = -r; k <= r; k++) sum += a[row + Math.min(nw - 1, Math.max(0, k))];
+        for (let i = 0; i < nw; i++) {
+          t[row + i] = sum / n;
+          sum += a[row + Math.min(nw - 1, i + r + 1)] - a[row + Math.max(0, i - r)];
+        }
+      }
+      for (let i = 0; i < nw; i++) {
+        let sum = 0;
+        for (let k = -r; k <= r; k++) sum += t[Math.min(nh - 1, Math.max(0, k)) * nw + i];
+        for (let j = 0; j < nh; j++) {
+          a[j * nw + i] = sum / n;
+          sum += t[Math.min(nh - 1, j + r + 1) * nw + i] - t[Math.max(0, j - r) * nw + i];
+        }
+      }
+    }
+  }
+
   Terrain.prototype.generate = function () {
-    const nw = this.nw, nh = this.nh, f = this.f;
+    const nw = this.nw, nh = this.nh, f = this.f, o = this.opts, H = this.h;
     const s = this.seed % 1000003;
     const gen = GEN[STYLES[this.style].key];
+    // raw signed distances from the style's generator (px, positive = solid)
+    const D = new Float32Array(nw * nh);
     for (let i = 0; i < nw; i++) {
-      const col = gen(i * CELL, s, this.w, this.h);
-      for (let j = 0; j < nh; j++) f[j * nw + i] = clamp01(0.5 + col(j * CELL) / (2 * CELL));
+      const col = gen(i * CELL, s, this.w, H);
+      for (let j = 0; j < nh; j++) D[j * nw + i] = col(j * CELL);
+    }
+    let landShift = o.land * 22; // px of extra (or less) land around every surface
+    if (o.cover > 0) {
+      // aim for a share of the playfield (above the water) covered by land: find the shift that gives it
+      const rows = Math.min(nh, Math.floor((o.water ? 1225 : H) / CELL)), want = o.cover / 100;
+      const frac = (sh) => { let n = 0, t = 0; for (let j = 0; j < rows; j += 2) for (let i = 0; i < nw; i += 2) { t++; if (D[j * nw + i] + sh > 0) n++; } return n / t; };
+      let lo = -400, hi = 400;
+      for (let it = 0; it < 22; it++) { const mid = (lo + hi) / 2; if (frac(mid) < want) lo = mid; else hi = mid; }
+      landShift = (lo + hi) / 2;
+    }
+    for (let i = 0; i < nw; i++) {
+      const x = i * CELL;
+      // an uneven, destructible roof over the whole map: crystals and crates land on it
+      const roofTop = 16 + fbm(x / 130, 3.3, s + 313, 3) * 80 - Math.max(0, fbm(x / 45, 9.9, s + 515, 2) - 0.62) * 60;
+      const roofBot = roofTop + 7 + o.roof * 17 + fbm(x / 70, 5.5, s + 717, 3) * 26 + Math.max(0, fbm(x / 34, 7.7, s + 919, 2) - 0.6) * 140;
+      const edge = edgeFalloff(x, this.w, 60);
+      // keep a band around the surface so the blur rounds shapes instead of just shifting them
+      for (let j = 0; j < nh; j++) {
+        const y = j * CELL;
+        let d = D[j * nw + i] + landShift;
+        if (o.roof && edge < 0.99) d = Math.max(d, Math.min(y - roofTop, roofBot - y));
+        if (!o.water) d = Math.max(d, y - (H - 34)); // solid floor instead of water
+        const v = 0.5 + d / (2 * CELL);
+        f[j * nw + i] = v < -1 ? -1 : v > 2 ? 2 : v;
+      }
+    }
+    // smooth the land: rounds off small bumps, spikes and slivers while keeping the big shapes
+    smoothField(f, nw, nh, 2, 2);
+    for (let k = 0; k < f.length; k++) f[k] = clamp01(f[k]);
+    this.addMaterials(s);
+    this.addMovers(s);
+  };
+
+  // Stone veins (only partly destructible) and steel structures (indestructible): boulders, walls,
+  // ramps and girders resting on the land. Without water the floor is steel so nobody digs out of the map.
+  Terrain.prototype.addMaterials = function (s) {
+    const nw = this.nw, nh = this.nh, f = this.f, mat = this.mat, o = this.opts;
+    if (o.hard > 0) {
+      const thr = Math.max(0.4, 0.76 - o.hard * 0.06);
+      for (let j = 0; j < nh; j++) for (let i = 0; i < nw; i++) {
+        const k = j * nw + i;
+        if (f[k] >= 0.35 && fbm(i / 26, j / 19, s + 2024, 3) > thr) mat[k] = 1;
+      }
+    }
+    if (!o.water) for (let j = Math.floor((this.h - 26) / CELL); j < nh; j++) for (let i = 0; i < nw; i++) mat[j * nw + i] = 2;
+    if (!o.hard) return;
+    const rnd = mulberry32((this.seed ^ 0x5eed1e) >>> 0);
+    const count = Math.round(o.hard * 7);
+    for (let n = 0; n < count; n++) {
+      const x = 160 + rnd() * (this.w - 320);
+      const top = this.surfaceBelow(x, o.roof ? 170 : 90);
+      const kind = rnd();
+      if (top === null) { // nothing to stand on here: a floating girder to rope from
+        const y = 200 + rnd() * 500, len = 70 + rnd() * 80;
+        this.stamp(sdBox(len / 2, 6), x, y, 0);
+        continue;
+      }
+      if (kind < 0.3) { const r = 12 + rnd() * 14; this.stamp(sdCircle(r), x, top + r * 0.35, 0); }
+      else if (kind < 0.55) { const hh = 26 + rnd() * 34; this.stamp(sdBox(6 + rnd() * 3, hh + 12), x, top - hh + 10, 0); }
+      else if (kind < 0.85) { const len = 60 + rnd() * 50, a = (rnd() < 0.5 ? -1 : 1) * (0.28 + rnd() * 0.3); this.stamp(sdBox(len, 6), x, top - Math.abs(a) * len * 0.75 + 4, a); }
+      else { const len = 40 + rnd() * 45; this.stamp(sdBox(len, 5), x, top - 70 - rnd() * 70, 0); }
     }
   };
+  const sdCircle = (r) => (x, y) => Math.sqrt(x * x + y * y) - r;
+  const sdBox = (hx, hy) => (x, y) => {
+    const qx = Math.abs(x) - hx, qy = Math.abs(y) - hy;
+    const ox = qx > 0 ? qx : 0, oy = qy > 0 ? qy : 0;
+    return Math.sqrt(ox * ox + oy * oy) + Math.min(Math.max(qx, qy), 0);
+  };
+  // Add a steel shape (signed distance function, rotated by `a` rad) centred at cx,cy.
+  Terrain.prototype.stamp = function (sd, cx, cy, a) {
+    const nw = this.nw, f = this.f, mat = this.mat;
+    const ca = a ? Math.cos(a) : 1, sa = a ? Math.sin(a) : 0;
+    const reach = 130;
+    const i0 = Math.max(0, Math.floor((cx - reach) / CELL)), i1 = Math.min(nw - 1, Math.ceil((cx + reach) / CELL));
+    const j0 = Math.max(0, Math.floor((cy - reach) / CELL)), j1 = Math.min(this.nh - 1, Math.ceil((cy + reach) / CELL));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const dx = i * CELL - cx, dy = j * CELL - cy;
+      const d = sd(dx * ca + dy * sa, -dx * sa + dy * ca);
+      if (d > CELL * 2) continue;
+      const v = clamp01(0.5 - d / (2 * CELL)), k = j * nw + i;
+      if (v > f[k]) f[k] = v;
+      if (d <= 0.5) { mat[k] = 2; if (f[k] < 0.75) f[k] = 0.75; }
+    }
+  };
+  // y of the first floor (solid with air above) below y0 in column x, or null.
+  Terrain.prototype.surfaceBelow = function (x, y0) {
+    let air = false;
+    for (let y = y0; y < Math.min(C.WATER_Y, this.h) - 20; y += 4) {
+      const sol = this.value(x, y) >= 0.5;
+      if (!sol) air = true;
+      else if (air) return y;
+    }
+    return null;
+  };
+
+  // ---- moving platforms (steel, indestructible): lifts, sliders and swings hanging on ropes.
+  // Their position is a pure function of the map clock, so every client agrees without extra syncing.
+  Terrain.prototype.addMovers = function (s) {
+    const n = Math.max(0, Math.round(this.opts.movers * 4));
+    if (!n) return;
+    const rnd = mulberry32((this.seed ^ 0xa11ce) >>> 0);
+    const free = (x, y, r) => { for (let a = 0; a < 8; a++) { const ang = a * 0.785; if (this.value(x + Math.cos(ang) * r, y + Math.sin(ang) * r) >= 0.5) return false; } return this.value(x, y) < 0.5; };
+    for (let tries = 0; tries < 300 && this.movers.length < n; tries++) {
+      const x = 220 + rnd() * (this.w - 440), y = 230 + rnd() * 650, kind = this.movers.length % 3;
+      if (!free(x, y, 46)) continue;
+      if (this.movers.some((m) => Math.hypot(m.cx - x, m.cy - y) < 260)) continue;
+      const per = 3.5 + rnd() * 3, ph = rnd() * 6.283;
+      if (kind === 0) { // swing: platform hanging on two ropes from the ceiling (or the sky)
+        let py = y - 40;
+        while (py > 0 && this.value(x, py) < 0.5) py -= 4;
+        const len = Math.min(330, y - py);
+        if (len < 110) continue;
+        this.movers.push({ type: 'swing', cx: x, cy: y, px: x, py: y - len, len, amp: 0.35 + rnd() * 0.35, per, ph, w: 30, h: 5 });
+      } else if (kind === 1) { // lift: up and down through open air
+        let y1 = y; while (y1 < y + 260 && free(x, y1 + 30, 30)) y1 += 6;
+        let y0 = y; while (y0 > y - 260 && free(x, y0 - 30, 30)) y0 -= 6;
+        if (y1 - y0 < 120) continue;
+        this.movers.push({ type: 'lift', cx: x, cy: y, x0: x, y0: y0 + 10, x1: x, y1: y1 - 10, per, ph, w: 30, h: 5 });
+      } else { // slider: back and forth sideways
+        let x1 = x; while (x1 < x + 300 && free(x1 + 40, y, 30)) x1 += 6;
+        let x0 = x; while (x0 > x - 300 && free(x0 - 40, y, 30)) x0 -= 6;
+        if (x1 - x0 < 140) continue;
+        this.movers.push({ type: 'slide', cx: x, cy: y, x0, y0: y, x1, y1: y, per, ph, w: 32, h: 5 });
+      }
+    }
+    for (const m of this.movers) { m.x = m.cx; m.y = m.cy; m.vx = 0; m.vy = 0; }
+    this.setTime(0);
+  };
+  Terrain.prototype.setTime = function (t) {
+    this.time = t;
+    for (const m of this.movers) {
+      const w = (2 * Math.PI) / m.per, a = w * t + m.ph;
+      if (m.type === 'swing') {
+        const th = m.amp * Math.sin(a), om = m.amp * Math.cos(a) * w;
+        m.x = m.px + Math.sin(th) * m.len; m.y = m.py + Math.cos(th) * m.len;
+        m.vx = Math.cos(th) * m.len * om; m.vy = -Math.sin(th) * m.len * om;
+      } else {
+        const k = (1 - Math.cos(a)) / 2, dk = (Math.sin(a) * w) / 2;
+        m.x = m.x0 + (m.x1 - m.x0) * k; m.y = m.y0 + (m.y1 - m.y0) * k;
+        m.vx = (m.x1 - m.x0) * dk; m.vy = (m.y1 - m.y0) * dk;
+      }
+    }
+  };
+  // Index of the moving platform at (x, y) (within pad px), or -1.
+  Terrain.prototype.moverAt = function (x, y, pad) {
+    pad = pad || 0;
+    for (let i = 0; i < this.movers.length; i++) {
+      const m = this.movers[i];
+      if (Math.abs(x - m.x) <= m.w + pad && Math.abs(y - m.y) <= m.h + pad) return i;
+    }
+    return -1;
+  };
+
 
   // Field value at grid node (outside the map: empty, except below the bottom which is solid).
   Terrain.prototype.node = function (i, j) {
@@ -218,9 +508,17 @@
   };
 
   Terrain.prototype.solid = function (x, y) {
+    if (this.movers.length && this.moverAt(x, y) >= 0) return true;
     if (x < 0 || x >= this.w || y < 0) return false;
     if (y >= this.h) return true;
     return this.value(x, y) >= 0.5;
+  };
+  // Material at a point: 0 soil, 1 stone, 2 steel (moving platforms count as steel).
+  Terrain.prototype.matAt = function (x, y) {
+    if (this.movers.length && this.moverAt(x, y, 1) >= 0) return 2;
+    const i = Math.round(x / CELL), j = Math.round(y / CELL);
+    if (i < 0 || j < 0 || i >= this.nw || j >= this.nh) return 0;
+    return this.mat[j * this.nw + i];
   };
 
   // Cut a round hole. Returns the affected rect [x0, y0, x1, y1] in px.
@@ -233,8 +531,9 @@
       const dy = j * CELL - cy;
       for (let i = i0; i <= i1; i++) {
         const dx = i * CELL - cx;
-        const v = 0.5 + (Math.sqrt(dx * dx + dy * dy) - r) / (2 * CELL);
-        const k = j * nw + i;
+        const k = j * nw + i, m = this.mat[k];
+        if (m === 2) continue; // steel
+        const v = 0.5 + (Math.sqrt(dx * dx + dy * dy) - (m === 1 ? r * 0.5 : r)) / (2 * CELL); // stone resists
         if (v < f[k]) f[k] = v < 0 ? 0 : v;
       }
     }
@@ -322,6 +621,10 @@
 
   // Surface normal (pointing out of the terrain) from the field gradient.
   Terrain.prototype.normalAt = function (x, y) {
+    if (this.movers.length) {
+      const mi = this.moverAt(x, y, 3);
+      if (mi >= 0) { const m = this.movers[mi], qx = (x - m.x) / m.w, qy = (y - m.y) / m.h; return Math.abs(qx) * m.w - m.w > Math.abs(qy) * m.h - m.h ? { x: Math.sign(qx) || 1, y: 0 } : { x: 0, y: Math.sign(qy) || -1 }; }
+    }
     for (let h = 1.5; h <= 12; h *= 2) {
       const gx = this.value(x + h, y) - this.value(x - h, y);
       const gy = this.value(x, y + h) - this.value(x, y - h);
@@ -336,6 +639,23 @@
   // { nx, ny, depth } with the normal pointing out of the terrain, or null if not touching.
   // Distance comes from the vector outline; inside/outside from the field (robust at corners).
   Terrain.prototype.contact = function (x, y, r) {
+    const c = this.fieldContact(x, y, r);
+    if (!this.movers.length) return c;
+    let best = c;
+    for (const m of this.movers) {
+      const qx = Math.max(m.x - m.w, Math.min(m.x + m.w, x)), qy = Math.max(m.y - m.h, Math.min(m.y + m.h, y));
+      const dx = x - qx, dy = y - qy, d = Math.sqrt(dx * dx + dy * dy);
+      let mc = null;
+      if (d > 1e-6) { if (d < r) mc = { nx: dx / d, ny: dy / d, depth: r - d }; }
+      else { // centre inside the box: push out the nearest side
+        const px = m.w - Math.abs(x - m.x), py = m.h - Math.abs(y - m.y);
+        mc = px < py ? { nx: Math.sign(x - m.x) || 1, ny: 0, depth: px + r } : { nx: 0, ny: Math.sign(y - m.y) || -1, depth: py + r };
+      }
+      if (mc && (!best || mc.depth > best.depth)) best = mc;
+    }
+    return best;
+  };
+  Terrain.prototype.fieldContact = function (x, y, r) {
     const i0 = Math.floor((x - r) / CELL), i1 = Math.floor((x + r) / CELL);
     const j0 = Math.floor((y - r) / CELL), j1 = Math.floor((y + r) / CELL);
     let best = Infinity, qx = 0, qy = 0;
@@ -353,7 +673,7 @@
         }
       }
     }
-    const inside = this.solid(x, y);
+    const inside = this.value(x, y) >= 0.5 && x >= 0 && x < this.w && y >= 0;
     if (best === Infinity) {
       if (!inside) return null;
       const nn = this.normalAt(x, y); // buried deeper than r: climb out along the gradient
@@ -464,10 +784,24 @@
 
   // While digging, the body creeps toward the aim point as the tunnel opens in front of it.
   const DIG_SPEED = 70;
+  // Centre of the next dig bite. Slightly raised, so a sideways tunnel keeps its floor at foot level
+  // instead of sinking a few px with every bite.
+  function digPoint(b, aim) {
+    return { x: Math.round(b.x + Math.cos(aim) * (C.PLAYER_R + 3)), y: Math.round(b.y + Math.sin(aim) * (C.PLAYER_R + 3) - 3) };
+  }
   function digMove(T, b, aim, dt) {
     const dx = Math.cos(aim), dy = Math.sin(aim);
-    if (dy < -0.3 && b.vy > 0) b.vy = 0; // tunnelling upward: hold against gravity
-    moveBody(T, b, dx * DIG_SPEED * dt, dy * DIG_SPEED * dt);
+    const step = DIG_SPEED * dt;
+    if (!T.circleHit(b.x + dx * (C.PLAYER_R + 3), b.y + dy * (C.PLAYER_R + 3), 15)) {
+      // nothing ahead to dig into: no flying through open air, but on the ground shuffle forward/down
+      if (T.circleHit(b.x, b.y, C.PLAYER_R + 2)) moveBody(T, b, dx * step, Math.max(0, dy) * step);
+      return;
+    }
+    if (dy < -0.3) { // tunnelling upward: hold against gravity and don't get glued back to the floor
+      if (b.vy > 0) b.vy = 0;
+      b.digLift = 0.05;
+    }
+    moveBody(T, b, dx * step, dy * step);
   }
 
   function resetRope(b) {
@@ -495,7 +829,9 @@
         for (let k = 0; k < 4 && T.solid(ax, ay); k++) { ax += n.x; ay += n.y; }
         r.state = 2;
         r.anchors.length = 0;
-        r.anchors.push({ x: ax, y: ay, s: 0 });
+        const mi = T.movers.length ? T.moverAt(nx, ny, 3) : -1;
+        // hooked onto a moving platform: the hook rides along with it
+        r.anchors.push(mi >= 0 ? { x: ax, y: ay, s: 0, m: mi, ox: ax - T.movers[mi].x, oy: ay - T.movers[mi].y } : { x: ax, y: ay, s: 0 });
         r.len = Math.max(6, Math.min(C.ROPE_MAX, Math.hypot(b.x - ax, b.y - ay)));
         return { x: ax, y: ay };
       }
@@ -549,6 +885,22 @@
     }
   }
 
+  // The hook and every wrap point must still touch terrain. If the hook's rock was blown away the rope
+  // lets go; if a corner it was bent around is gone, the rope straightens past it.
+  function checkRopeAnchors(T, b) {
+    const r = b.rope, a = r.anchors;
+    if (!a.length) return;
+    const h = a[0];
+    if (h.m !== undefined && T.movers[h.m]) { h.x = T.movers[h.m].x + h.ox; h.y = T.movers[h.m].y + h.oy; }
+    if (!T.circleHit(a[0].x, a[0].y, 7)) { resetRope(b); b.ropeSnapped = true; return; }
+    for (let i = a.length - 1; i >= 1; i--) {
+      if (T.circleHit(a[i].x, a[i].y, 7)) continue;
+      const total = ropeFixedLength(b) + r.len;
+      a.splice(i, 1);
+      r.len = Math.max(6, total - ropeFixedLength(b));
+    }
+  }
+
   function applyRopeConstraint(T, b) {
     const r = b.rope;
     const A = r.anchors[r.anchors.length - 1];
@@ -567,6 +919,7 @@
   function stepBody(T, b, input, dt) {
     const dir = input.dir || 0;
     const r = b.rope;
+    if (r.state === 2) checkRopeAnchors(T, b);
     const attached = r.state === 2;
 
     b.jumpLock = Math.max(0, b.jumpLock - dt);
@@ -574,6 +927,11 @@
     resolve(T, b, 0); // never start a step inside the terrain
     const g = b.jumpLock <= 0 ? groundContact(T, b) : null;
     b.grounded = !!g;
+    // standing on a moving platform: ride along
+    if (g && T.movers.length) {
+      const mi = T.moverAt(b.x, b.y + R + 2, 2);
+      if (mi >= 0) { const m = T.movers[mi]; moveBody(T, b, m.vx * dt, m.vy * dt); }
+    }
 
     if (attached) {
       const maxLen = C.ROPE_MAX - ropeFixedLength(b);
@@ -621,7 +979,8 @@
     integrate(T, b, dt, attached ? 0.4 : 0.2);
 
     // stay glued to the ground over bumps and when walking downhill
-    if (walking && !groundContact(T, b)) {
+    if (b.digLift > 0) b.digLift -= dt;
+    else if (walking && !groundContact(T, b)) {
       for (let k = 1; k <= 6; k++) {
         if (T.contact(b.x, b.y + k, R)) { b.y += k - 1; resolve(T, b, 0); break; }
       }
@@ -646,9 +1005,9 @@
     return { s: r.state, hx: q(r.hx), hy: q(r.hy), a };
   }
 
-  const Phys = { newBody, onGround, moveBody, digMove, resetRope, fireRope, stepBody, ropeToNet };
+  const Phys = { newBody, onGround, moveBody, digPoint, digMove, resetRope, fireRope, stepBody, ropeToNet };
 
-  const Shared = { C, WEAPONS, STYLES, Terrain, Phys, hash2, fbm, valueNoise, mulberry32 };
+  const Shared = { C, WEAPONS, STYLES, SETTINGS, cleanSettings, Terrain, Phys, hash2, fbm, valueNoise, mulberry32 };
   if (typeof module !== 'undefined' && module.exports) module.exports = Shared;
   else root.Shared = Shared;
 })(this);

@@ -22,6 +22,7 @@ const MIME = {
   '.css': 'text/css; charset=utf-8',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.svg': 'image/svg+xml',
 };
 
 const server = http.createServer((req, res) => {
@@ -37,43 +38,217 @@ const server = http.createServer((req, res) => {
 });
 
 // ---------------------------------------------------------------- world state
-let seed, terrain, carves, style = -1;
-let mode = 'dm'; // 'dm' (deathmatch) or 'harvest'
-const HARVEST_TARGET = 30;
-const GEM_COUNT = 45;
+let seed, terrain, carves, style = -1, mapStart = Date.now();
+// match + map settings (see SETTINGS in shared.js). The first player picks them on join; anyone can
+// change them from the in-game menu. Changing a `map` setting (mode, style, land...) starts a new round.
+let cfg = S.cleanSettings({});
+let mode = cfg.mode;
+const GEM_GRAB = 24;   // pickup distance from a player's centre
+const GEM_MAGNET = 52; // loose crystals closer than this fly to the player
+const BIG_GRAB = 36, BIG_MAGNET = 80; // big crystals are easier to grab
 let roundOverAt = 0;
+let roundStart = Date.now(), roundEndAt = 0;
+const TEAM_COLORS = ['#e8453c', '#3d8bfd'], TEAM_NAMES = ['Red', 'Blue'];
+const teamScore = [0, 0];
+const flags = [];
+const armors = [];
+let nextArmorId = 1;
+
+const mapOpts = () => ({ cover: cfg.cover, land: cfg.land, hard: cfg.hard, water: cfg.water, roof: cfg.roof, movers: cfg.movers });
+function settingsInfo() {
+  return { cfg, mode, target: cfg.target, timeLimit: cfg.time, loss: cfg.loss, endsIn: roundEndAt ? Math.max(0, roundEndAt - Date.now()) : 0, opts: mapOpts() };
+}
+// Returns true if a setting that needs a new map changed (the caller then restarts the round).
+function applySettings(msg) {
+  const next = S.cleanSettings(msg.cfg || msg, cfg);
+  const restart = S.SETTINGS.some((st) => st.map && next[st.key] !== cfg[st.key]);
+  const timeChanged = next.time !== cfg.time, filterChanged = next.filter !== cfg.filter;
+  cfg = next;
+  if (timeChanged) {
+    roundEndAt = cfg.time ? roundStart + cfg.time * 60000 : 0;
+    if (roundEndAt && roundEndAt < Date.now() + 10000) roundEndAt = Date.now() + 10000; // don't end a round instantly
+  }
+  if (filterChanged) for (const p of players.values()) if (!p.bot) p.name = displayName(p.rawName || p.name);
+  if (restart) setMode(cfg.mode);
+  return restart;
+}
+// Round over: announce the winner (id 0 = nobody scored) and start a new map 6 s later.
+function finishRound(winner, reason) {
+  if (roundOverAt) return;
+  roundOverAt = Date.now() + 6000;
+  roundEndAt = 0;
+  const team = winner && winner.team !== undefined && winner.isTeam ? winner.team : -1;
+  broadcast({ t: 'win', id: winner && !winner.isTeam ? winner.id : 0, name: winner ? winner.name : '', team, reason, mode });
+  console.log(`[round] ${winner ? winner.name : 'nobody'} wins (${reason})`);
+}
+function leader() {
+  if (mode === 'ctf') {
+    if (teamScore[0] === teamScore[1]) return null;
+    const t = teamScore[0] > teamScore[1] ? 0 : 1;
+    return { isTeam: true, team: t, name: TEAM_NAMES[t] + ' team' };
+  }
+  let best = null;
+  for (const p of players.values()) {
+    if (!p.joined) continue;
+    const score = mode === 'harvest' ? p.gems * 1000 + p.kills : p.kills * 1000 - p.deaths;
+    if (!best || score > best.score) best = { p, score };
+  }
+  if (!best || (mode === 'harvest' ? best.p.gems : best.p.kills) <= 0) return null;
+  return best.p;
+}
+
+// ---------------------------------------------------------------- name filter
+const BAD_WORDS = ['fuck', 'shit', 'cunt', 'bitch', 'nigg', 'fag', 'whore', 'slut', 'dick', 'cock', 'pussy', 'rape', 'nazi', 'hitler', 'kurw', 'chuj', 'pierdol', 'jeb', 'pizd', 'cipa', 'dziwk', 'spierd'];
+function displayName(raw) {
+  if (!cfg.filter) return raw;
+  let out = raw;
+  const folded = raw.toLowerCase().replace(/[0@]/g, 'o').replace(/[1!|]/g, 'i').replace(/3/g, 'e').replace(/4/g, 'a').replace(/5|\$/g, 's').replace(/7/g, 't');
+  for (const w of BAD_WORDS) {
+    let i = folded.indexOf(w);
+    while (i >= 0) { out = out.slice(0, i) + '*'.repeat(w.length) + out.slice(i + w.length); i = folded.indexOf(w, i + 1); }
+  }
+  return out;
+}
 
 function newMap() {
   seed = (Math.random() * 0xffffffff) >>> 0;
   const forced = S.STYLES.findIndex((st) => st.key === process.env.MAP_STYLE);
-  if (forced >= 0) style = forced;
+  if (cfg.style >= 0) style = cfg.style;
+  else if (forced >= 0) style = forced;
   else { let n; do { n = (Math.random() * S.STYLES.length) | 0; } while (n === style && S.STYLES.length > 1); style = n; }
-  terrain = new S.Terrain(seed, style);
+  terrain = new S.Terrain(seed, style, mapOpts());
+  mapStart = Date.now();
   carves = [];
   projectiles.length = 0;
+  flames.length = 0;
   crates.length = 0;
   gems.length = 0;
-  if (mode === 'harvest') for (let i = 0; i < GEM_COUNT; i++) placeGem();
+  armors.length = 0;
+  if (mode === 'harvest') for (let i = 0; i < cfg.gems; i++) placeGem(true);
+  for (let i = 0; i < cfg.armor; i++) placeArmor();
+  setupFlags();
   console.log(`[map] ${S.STYLES[style].name}, seed ${seed}, mode ${mode}`);
 }
 
 function setMode(m) {
-  m = m === 'harvest' ? 'harvest' : 'dm';
-  if (m === mode) return;
-  mode = m;
-  gems.length = 0;
-  if (mode === 'harvest') for (let i = 0; i < GEM_COUNT; i++) placeGem();
+  mode = ['dm', 'harvest', 'ctf'].includes(m) ? m : 'dm';
+  assignTeams();
 }
 
 // New map + reset scores for everyone currently in the game.
 function startRound() {
   roundOverAt = 0;
+  roundStart = Date.now();
+  roundEndAt = cfg.time ? roundStart + cfg.time * 60000 : 0;
+  teamScore[0] = teamScore[1] = 0;
+  assignTeams();
   newMap();
-  broadcast({ t: 'map', seed, style, mode, target: HARVEST_TARGET });
+  broadcast({ t: 'map', seed, style, ...settingsInfo() });
   for (const p of players.values()) {
     if (!p.joined) continue;
-    p.kills = 0; p.deaths = 0; p.gems = 0;
+    p.kills = 0; p.deaths = 0; p.gems = 0; p.streak = 0; p.armor = 0;
     spawnPlayer(p);
+  }
+}
+
+// ---------------------------------------------------------------- teams + capture the flag
+function teamCounts() {
+  const n = [0, 0];
+  for (const p of players.values()) if (p.joined && p.team >= 0) n[p.team]++;
+  return n;
+}
+function joinTeam(p) {
+  if (mode !== 'ctf') { p.team = -1; p.color = p.baseColor || p.color; return; }
+  p.team = -1;
+  const n = teamCounts();
+  p.team = n[0] < n[1] ? 0 : n[1] < n[0] ? 1 : Math.random() < 0.5 ? 0 : 1;
+  p.color = TEAM_COLORS[p.team];
+}
+// Balanced teams with the humans spread over both sides first.
+function assignTeams() {
+  const list = [...players.values()].filter((p) => p.joined).sort((a, b) => (a.bot - b.bot) || (a.id - b.id));
+  list.forEach((p, i) => {
+    if (mode !== 'ctf') { p.team = -1; p.color = p.baseColor || p.color; return; }
+    p.team = i % 2;
+    p.color = TEAM_COLORS[p.team];
+  });
+}
+function setupFlags() {
+  flags.length = 0;
+  if (mode !== 'ctf') return;
+  for (const team of [0, 1]) {
+    const s = findSpawn(team === 0 ? [140, 420] : [C.MAP_W - 420, C.MAP_W - 140], true);
+    flags.push({ team, hx: s.x, hy: s.y, x: s.x, y: s.y, vy: 0, carrier: 0, home: true, dropAt: 0 });
+  }
+}
+function flagHome(f) { f.x = f.hx; f.y = f.hy; f.vy = 0; f.carrier = 0; f.home = true; }
+function dropFlag(p) {
+  for (const f of flags) {
+    if (f.carrier !== p.id) continue;
+    f.carrier = 0; f.x = p.x; f.y = p.y; f.vy = -120; f.dropAt = now();
+    broadcast({ t: 'fx', k: 'flag', e: 'drop', team: f.team, id: p.id, x: f.x, y: f.y });
+  }
+}
+function updateFlags(dt) {
+  if (mode !== 'ctf') return;
+  for (const f of flags) {
+    if (f.carrier) {
+      const c = players.get(f.carrier);
+      if (!c || !c.alive) { if (c) dropFlag(c); else { f.carrier = 0; f.dropAt = now(); } continue; }
+      f.x = c.x; f.y = c.y;
+      continue;
+    }
+    if (!f.home) {
+      // dropped: falls to the ground; goes home by itself after a while or if it lands in the water
+      if (!terrain.solid(f.x, f.y + 12)) { f.vy = Math.min(500, f.vy + C.GRAVITY * dt); f.y += f.vy * dt; }
+      else { f.vy = 0; while (terrain.solid(f.x, f.y + 11)) f.y -= 1; }
+      if (f.y > C.WATER_Y || now() - f.dropAt > 25000) { flagHome(f); broadcast({ t: 'fx', k: 'flag', e: 'return', team: f.team, x: f.x, y: f.y }); continue; }
+    } else if (!terrain.solid(f.hx, f.hy + 12)) { // the ground under the base was blown away
+      f.hy = Math.min(C.WATER_Y - 20, f.hy + 200 * dt); f.x = f.hx; f.y = f.hy;
+    }
+    for (const p of players.values()) {
+      if (!p.alive || p.team < 0 || Math.hypot(p.x - f.x, p.y - f.y) > 18) continue;
+      if (p.team !== f.team) {
+        f.carrier = p.id; f.home = false;
+        broadcast({ t: 'fx', k: 'flag', e: 'take', team: f.team, id: p.id, x: f.x, y: f.y });
+        break;
+      }
+      if (!f.home) { flagHome(f); broadcast({ t: 'fx', k: 'flag', e: 'return', team: f.team, id: p.id, x: f.x, y: f.y }); break; }
+      // at our own flag, at home, carrying theirs: capture
+      const theirs = flags.find((o) => o.carrier === p.id);
+      if (theirs) {
+        flagHome(theirs);
+        teamScore[p.team]++;
+        p.caps = (p.caps || 0) + 1;
+        broadcast({ t: 'fx', k: 'flag', e: 'cap', team: theirs.team, id: p.id, x: f.x, y: f.y, s: teamScore.slice() });
+        if (teamScore[p.team] >= cfg.caps) finishRound({ isTeam: true, team: p.team, name: TEAM_NAMES[p.team] + ' team' }, 'caps');
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- armor pickups
+function placeArmor() {
+  for (let tries = 0; tries < 200; tries++) {
+    const x = rand(150, C.MAP_W - 150), y = terrain.surfaceBelow(x, cfg.roof ? 30 : 60);
+    if (y === null || terrain.solid(x, y - 14)) continue;
+    armors.push({ id: nextArmorId++, x, y: y - 8, taken: 0 });
+    return;
+  }
+}
+function updateArmor() {
+  const t = now();
+  for (const a of armors) {
+    if (a.taken) { if (t > a.taken) a.taken = 0; continue; }
+    if (!terrain.solid(a.x, a.y + 9)) a.y += 2; // ground blown away: drop
+    if (a.y > C.WATER_Y) { a.taken = t + 20000; a.y = (terrain.surfaceBelow(a.x, 60) || 400) - 8; continue; }
+    for (const p of players.values()) {
+      if (!p.alive || (p.armor || 0) >= 100 || Math.hypot(p.x - a.x, p.y - a.y) > 18) continue;
+      p.armor = Math.min(100, (p.armor || 0) + 50);
+      a.taken = t + 20000;
+      broadcast({ t: 'fx', k: 'armor', x: a.x, y: a.y, id: p.id });
+      break;
+    }
   }
 }
 
@@ -83,10 +258,16 @@ let nextGemId = 1;
 let gemRefillAt = 0;
 const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]];
 
-// About a third of the crystals lie loose on a floor (a surface or a cave floor), the rest are buried.
-function placeGem() {
+// Some crystals fall from the sky (and land on whatever is up there, e.g. the roof), about a third of
+// the rest lie loose on a floor (a surface or a cave floor), the others are buried.
+function placeGem(initial) {
+  if (Math.random() * 100 < cfg.rain) { rainGem(initial); return; }
   if (Math.random() < 0.35 && placeSurfaceGem()) return;
   placeBuriedGem();
+}
+function rainGem(initial) {
+  const x = rand(140, C.MAP_W - 140), y = initial ? rand(-400, -20) : rand(-60, -20);
+  gems.push({ id: nextGemId++, x, y, vx: rand(-20, 20), vy: rand(0, 60), v: Math.random() < 0.2 ? 3 : 1, embedded: false, age: 1, sky: 1 });
 }
 
 function placeSurfaceGem() {
@@ -106,8 +287,8 @@ function placeSurfaceGem() {
 // Buried crystal: inside rock, but close enough to a surface to be dug out.
 function placeBuriedGem() {
   for (let tries = 0; tries < 300; tries++) {
-    const x = rand(150, C.MAP_W - 150), y = rand(110, C.WATER_Y - 30);
-    if (!terrain.solid(x, y)) continue;
+    const x = rand(150, C.MAP_W - 150), y = rand(110, Math.min(C.WATER_Y, C.MAP_H) - 30);
+    if (!terrain.solid(x, y) || terrain.matAt(x, y) === 2) continue; // never inside steel
     let air = false, buried = true;
     for (const [dx, dy] of DIRS8) {
       if (!terrain.solid(x + dx * 26, y + dy * 26)) air = true;
@@ -131,7 +312,7 @@ function dropGems(x, y, total) {
 function updateGems(dt) {
   if (mode !== 'harvest') return;
   const t = now();
-  if (gems.length < GEM_COUNT && t > gemRefillAt) { placeGem(); gemRefillAt = t + 1500; }
+  if (cfg.respawn > 0 && gems.length < cfg.gems && t > gemRefillAt) { placeGem(); gemRefillAt = t + cfg.respawn * 1000; }
   for (const g of gems) {
     if (g.dead) continue;
     if (g.embedded) {
@@ -139,6 +320,7 @@ function updateGems(dt) {
       g.embedded = false; g.vx = rand(-40, 40); g.vy = -80; g.age = 0; // dug free
     }
     g.age = (g.age || 0) + dt;
+    if (terrain.movers.length) { const mi = terrain.moverAt(g.x, g.y, 2); if (mi >= 0) { const m = terrain.movers[mi]; g.y = m.y - m.h - 4; g.vy = Math.min(g.vy, m.vy); } }
     g.vy = Math.min(600, g.vy + C.GRAVITY * dt);
     const steps = Math.max(1, Math.ceil((Math.hypot(g.vx, g.vy) * dt) / 2));
     for (let i = 0; i < steps; i++) {
@@ -148,22 +330,30 @@ function updateGems(dt) {
       if (terrain.solid(g.x, ny + 3)) { g.vy = g.vy > 80 ? -g.vy * 0.35 : 0; g.vx *= 0.8; break; }
       g.y = ny;
     }
-    if (g.y > C.WATER_Y + 2 || g.x < -100 || g.x > C.MAP_W + 100) {
+    if (g.y > C.WATER_Y + 2 || g.y > C.MAP_H + 50 || g.x < -100 || g.x > C.MAP_W + 100) {
       g.dead = true;
       broadcast({ t: 'fx', k: 'splash', x: g.x, y: C.WATER_Y });
       continue;
     }
     if (g.age < 0.3) continue;
+    // magnet: loose crystals close to a player fly to them
+    const big = g.v >= 3, grab = big ? BIG_GRAB : GEM_GRAB;
+    let near = null, nd = big ? BIG_MAGNET : GEM_MAGNET;
     for (const p of players.values()) {
-      if (!p.alive || Math.hypot(p.x - g.x, p.y - g.y) > 14) continue;
+      if (!p.alive) continue;
+      const d = Math.hypot(p.x - g.x, p.y - g.y);
+      if (d < nd) { nd = d; near = p; }
+    }
+    if (near && nd > grab) {
+      const k = Math.min(1, (dt * 260) / nd);
+      g.x += (near.x - g.x) * k; g.y += (near.y - g.y) * k; g.vx = 0; g.vy = 0;
+    }
+    for (const p of players.values()) {
+      if (!p.alive || Math.hypot(p.x - g.x, p.y - g.y) > grab) continue;
       g.dead = true;
       p.gems += g.v;
       broadcast({ t: 'fx', k: 'gem', x: g.x, y: g.y, id: p.id, v: g.v });
-      if (p.gems >= HARVEST_TARGET && !roundOverAt) {
-        roundOverAt = t + 6000;
-        broadcast({ t: 'win', id: p.id, name: p.name });
-        console.log(`[round] ${p.name} wins the harvest`);
-      }
+      if (p.gems >= cfg.target) finishRound(p, 'target');
       break;
     }
   }
@@ -190,48 +380,59 @@ function broadcast(msg) {
 }
 
 // ---------------------------------------------------------------- spawning
-function findSpawn() {
+// range: [xmin, xmax] to spawn in (teams spawn on their own side); base: a flag spot (no enemy check)
+function findSpawn(range, base) {
   const R = C.PLAYER_R;
   let best = null, bestScore = -1;
   for (let attempt = 0; attempt < 60; attempt++) {
-    const x = rand(260, C.MAP_W - 260);
+    const x = range ? rand(range[0], range[1]) : rand(260, C.MAP_W - 260);
     const spots = [];
-    for (let y = 40; y < C.WATER_Y - 40; y++) {
-      if (terrain.solid(x, y + R + 1) && !terrain.circleHit(x, y, R) && !terrain.circleHit(x, y - 12, R)) {
+    for (let y = 40; y < Math.min(C.WATER_Y, C.MAP_H) - 40; y++) {
+      if (terrain.solid(x, y + R + 1) && !terrain.circleHit(x, y, R) && !terrain.circleHit(x, y - 12, R) && terrain.moverAt(x, y + R + 1, 4) < 0) {
         spots.push(y);
         y += 20;
       }
     }
     if (!spots.length) continue;
-    const y = spots[(Math.random() * spots.length) | 0];
+    // bases prefer the lowest open floor (not the roof); players a random one
+    const y = base ? spots[spots.length - 1] : spots[(Math.random() * spots.length) | 0];
     let minD = 1e9;
-    for (const p of players.values()) if (p.alive) minD = Math.min(minD, Math.hypot(p.x - x, p.y - y));
-    const score = Math.min(minD, 600) + Math.random() * 100;
+    if (!base) for (const p of players.values()) if (p.alive) minD = Math.min(minD, Math.hypot(p.x - x, p.y - y));
+    const score = base ? y + Math.random() * 50 : Math.min(minD, 600) + Math.random() * 100;
     if (score > bestScore) { bestScore = score; best = { x, y }; }
   }
   return best || { x: C.MAP_W / 2, y: 100 };
 }
 
 function spawnPlayer(p) {
-  const s = findSpawn();
+  const s = findSpawn(mode === 'ctf' && p.team >= 0 ? (p.team === 0 ? [150, C.MAP_W * 0.3] : [C.MAP_W * 0.7, C.MAP_W - 150]) : null);
   p.x = s.x; p.y = s.y; p.vx = 0; p.vy = 0;
   p.hp = C.MAX_HP;
   p.alive = true;
   p.rope = null;
   p.lastHitBy = 0;
   p.spawnedAt = now();
+  p.streak = 0;
   if (p.bot) { p.body = Phys.newBody(s.x, s.y); p.ai.pending = null; p.charge = 0; }
   send(p, { t: 'spawn', x: s.x, y: s.y });
 }
 
 // ---------------------------------------------------------------- damage
+// Damage after friendly fire, crystal shield and armor. Returns the damage actually done.
 function hurt(p, amount, attackerId, weapon) {
-  if (!p.alive || amount <= 0) return;
+  if (!p.alive || amount <= 0) return 0;
   // short spawn protection
-  if (now() - p.spawnedAt < 1500) return;
+  if (now() - p.spawnedAt < 1500) return 0;
+  const att = attackerId ? players.get(attackerId) : null;
+  if (mode === 'ctf' && !cfg.ff && att && att !== p && att.team === p.team) return 0;
+  if (mode === 'harvest' && cfg.shield && p.gems > 0) amount *= 1 - Math.min(0.6, (p.gems * cfg.shield) / 100);
+  if (p.armor > 0) { const soak = Math.min(p.armor, amount * 0.6); p.armor -= soak; amount -= soak; }
   p.hp -= amount;
+  p.lastHurtAt = now();
+  if (att && att !== p && amount > 0) send(att, { t: 'hm', d: Math.round(amount), k: p.hp <= 0 ? 1 : 0, w: weapon });
   if (attackerId && attackerId !== p.id) { p.lastHitBy = attackerId; p.lastHitAt = now(); p.lastHitWeapon = weapon; }
   if (p.hp <= 0) killPlayer(p, attackerId, weapon);
+  return amount;
 }
 
 function killPlayer(p, killerId, weapon) {
@@ -240,14 +441,26 @@ function killPlayer(p, killerId, weapon) {
   p.hp = 0;
   p.deaths++;
   p.respawnAt = now() + C.RESPAWN_MS;
-  if (mode === 'harvest' && p.gems > 0) {
-    const drop = Math.ceil(p.gems / 2);
+  p.armor = 0;
+  if (mode === 'harvest' && p.gems > 0 && cfg.loss) {
+    // spilled on the ground for anyone to grab: a share (loss > 0, in %) or a fixed number (loss < 0)
+    const drop = cfg.loss > 0 ? Math.ceil((p.gems * cfg.loss) / 100) : Math.min(p.gems, -cfg.loss);
     p.gems -= drop;
     dropGems(p.x, p.y, drop);
   }
+  dropFlag(p);
+  p.streak = 0;
   const killer = killerId && killerId !== p.id ? players.get(killerId) : null;
-  if (killer) killer.kills++;
-  broadcast({ t: 'kill', k: killer ? killer.id : 0, v: p.id, w: weapon });
+  let multi = 0, streak = 0;
+  if (killer && !(mode === 'ctf' && killer.team === p.team)) {
+    killer.kills++;
+    const t = now();
+    killer.multi = t - (killer.lastKillAt || 0) < 4000 ? (killer.multi || 1) + 1 : 1;
+    killer.lastKillAt = t;
+    killer.streak = (killer.streak || 0) + 1;
+    multi = killer.multi; streak = killer.streak;
+  }
+  broadcast({ t: 'kill', k: killer ? killer.id : 0, v: p.id, w: weapon, m: multi, s: streak });
 }
 
 // Remove terrain only (digging, laser burn): no damage, no knockback.
@@ -270,6 +483,7 @@ function explode(x, y, radius, damage, ownerId, weapon, kind) {
     if (d < reach && d > 0.5) { const f = (1 - d / reach) * (150 + radius * 8); g.vx += ((g.x - x) / d) * f; g.vy += ((g.y - y) / d) * f - 60; }
   }
   const hits = [];
+  const owner = players.get(ownerId);
   for (const p of players.values()) {
     if (!p.alive) continue;
     const dx = p.x - x, dy = p.y - y;
@@ -280,6 +494,7 @@ function explode(x, y, radius, damage, ownerId, weapon, kind) {
     let dmg = Math.round(damage * f);
     if (p.id === ownerId) dmg = Math.round(dmg * 0.6);
     if (now() - p.spawnedAt < 1500) dmg = 0; // spawn protection
+    if (mode === 'ctf' && !cfg.ff && owner && owner !== p && owner.team === p.team) dmg = 0;
     const nx = dist > 0.5 ? dx / dist : 0, ny = dist > 0.5 ? dy / dist : -1;
     const kb = (120 + radius * 9) * f;
     hits.push({ p, dmg, vx: nx * kb, vy: ny * kb - 80 * f });
@@ -330,6 +545,34 @@ function handleFire(p, msg) {
     return;
   }
 
+  const wi = msg.w | 0;
+  if (w.mag) { // weapons that overheat: every shot adds heat, a full bar locks them until they cool
+    if (p.locked[wi]) return;
+    p.heat[wi] = Math.min(1, (p.heat[wi] || 0) + 1 / w.mag);
+    p.heatIdle[wi] = 0;
+    if (p.heat[wi] >= 1) p.locked[wi] = true;
+  }
+
+  if (w.key === 'mg') {
+    const a = ang + (Math.random() - 0.5) * 2 * w.spread;
+    spawnProjectile({ type: 'bullet', x: sx, y: sy, vx: Math.cos(a) * w.speed, vy: Math.sin(a) * w.speed, owner: p.id, grav: 0.05, contact: true, radius: w.radius, damage: w.damage, weapon: w.key, life: 0.9 });
+    broadcast({ t: 'fx', k: 'mg', x: sx, y: sy, a: ang });
+    return;
+  }
+
+  if (w.key === 'sniper') {
+    spawnProjectile({ type: 'slug', x: sx, y: sy, vx: dx * w.speed, vy: dy * w.speed, owner: p.id, grav: 0.02, contact: true, radius: w.radius, damage: w.damage, head: w.head, weapon: w.key, life: w.range / w.speed });
+    broadcast({ t: 'fx', k: 'snipe', x: sx, y: sy, a: ang, id: p.id });
+    return;
+  }
+
+  if (w.key === 'rockets') {
+    const a = ang + (Math.random() - 0.5) * 2 * w.spread;
+    spawnProjectile({ type: 'mini', x: sx, y: sy, vx: Math.cos(a) * w.speed, vy: Math.sin(a) * w.speed, owner: p.id, grav: 0.25, contact: true, radius: w.radius, damage: w.damage, weapon: w.key, life: 3 });
+    broadcast({ t: 'fx', k: 'pod', x: sx, y: sy, a: ang });
+    return;
+  }
+
   if (w.key === 'missile') {
     spawnProjectile({ type: 'missile', x: sx, y: sy, vx: dx * w.speed, vy: dy * w.speed, owner: p.id, weapon: w.key, radius: w.radius, damage: w.damage, grav: 0, contact: true, fuel: w.fuel, turn: w.turn, maxSpeed: w.maxSpeed });
     broadcast({ t: 'fx', k: 'launch', x: sx, y: sy, a: ang });
@@ -346,6 +589,7 @@ function handleFire(p, msg) {
 
 // ---------------------------------------------------------------- continuous laser
 const LASER = WEAPONS.findIndex((w) => w.key === 'laser');
+const MG = WEAPONS.findIndex((w) => w.key === 'mg');
 
 function traceBeam(p, w) {
   const dx = Math.cos(p.aim), dy = Math.sin(p.aim);
@@ -402,6 +646,74 @@ function updateLasers(dt) {
   }
 }
 
+// ---------------------------------------------------------------- flamethrower
+// Server-side flame puffs (gameplay only; clients draw their own flame particles from the flamer's aim).
+const FLAME = WEAPONS.findIndex((w) => w.key === 'flame');
+const flames = [];
+
+function updateFlames(dt) {
+  const w = WEAPONS[FLAME];
+  for (const p of players.values()) {
+    if (!p.alive || p.weapon !== FLAME) p.flameOn = false;
+    if (p.fuel === undefined) p.fuel = 1;
+    if (p.flameOn && p.fuel > 0) {
+      p.fuel = Math.max(0, p.fuel - dt / w.duration);
+      if (p.fuel <= 0) p.flameOn = false;
+      p.fuelIdle = 0;
+      p.flameAcc = (p.flameAcc || 0) + dt * w.rate;
+      while (p.flameAcc >= 1) {
+        p.flameAcc -= 1;
+        const a = p.aim + (Math.random() - 0.5) * 2 * w.spread, sp = w.speed * rand(0.85, 1.1);
+        flames.push({ x: p.x + Math.cos(a) * (C.PLAYER_R + 6), y: p.y + Math.sin(a) * (C.PLAYER_R + 6), vx: Math.cos(a) * sp + p.vx * 0.5, vy: Math.sin(a) * sp + p.vy * 0.5, age: 0, owner: p.id, hit: new Set(), stuck: false });
+      }
+    } else {
+      p.fuelIdle = (p.fuelIdle || 0) + dt;
+      if (p.fuelIdle > 0.5) p.fuel = Math.min(1, p.fuel + dt / w.recharge);
+    }
+  }
+  for (const f of flames) {
+    f.age += dt;
+    if (f.age >= w.life) { f.dead = true; continue; }
+    if (!f.stuck) {
+      f.vx *= 1 - 2 * dt; f.vy = f.vy * (1 - 2 * dt) - 140 * dt; // slows down and rises
+      for (let i = 0; i < 2; i++) {
+        const nx = f.x + (f.vx * dt) / 2, ny = f.y + (f.vy * dt) / 2;
+        if (terrain.solid(nx, ny)) {
+          f.stuck = true;
+          if (Math.random() < 0.15) carveOnly(nx, ny, 3, 5); // scorches the rock a little
+          break;
+        }
+        f.x = nx; f.y = ny;
+      }
+    }
+    const reach = C.PLAYER_R + 5 + f.age * 22; // puffs grow as they travel
+    for (const v of players.values()) {
+      if (!v.alive || v.id === f.owner || f.hit.has(v.id)) continue;
+      if (Math.hypot(v.x - f.x, v.y - f.y) > reach) continue;
+      f.hit.add(v.id);
+      v.flameDmg = (v.flameDmg || 0) + w.damage;
+      v.flameBy = f.owner;
+      v.burnT = w.burn; v.burnBy = f.owner;
+    }
+  }
+  for (let i = flames.length - 1; i >= 0; i--) if (flames[i].dead) flames.splice(i, 1);
+  // burning, and applying flame damage in whole points
+  for (const v of players.values()) {
+    if (!v.alive) { v.burnT = 0; v.flameDmg = 0; continue; }
+    if (v.burnT > 0) {
+      v.burnT -= dt;
+      v.flameDmg = (v.flameDmg || 0) + w.burnDps * dt;
+      if (!v.flameBy) v.flameBy = v.burnBy;
+    }
+    if (!v.flameDmg || v.flameDmg < 3) continue;
+    const d = Math.floor(v.flameDmg);
+    v.flameDmg -= d;
+    const safe = now() - v.spawnedAt < 1500;
+    if (!safe) broadcast({ t: 'fx', k: 'fdmg', id: v.id, d });
+    impact(v, 0, -6, safe ? 0 : d, v.flameBy || v.burnBy, 'flame');
+  }
+}
+
 // ---------------------------------------------------------------- digging
 const DIG_RADIUS = 10;
 function updateDigging(dt) {
@@ -410,7 +722,7 @@ function updateDigging(dt) {
     p.digT = (p.digT || 0) + dt;
     if (p.digT < 0.07) continue;
     p.digT = 0;
-    const x = p.x + Math.cos(p.aim) * (C.PLAYER_R + 3), y = p.y + Math.sin(p.aim) * (C.PLAYER_R + 3);
+    const { x, y } = Phys.digPoint(p, p.aim);
     if (terrain.circleHit(x, y, DIG_RADIUS)) carveOnly(x, y, DIG_RADIUS, 3);
   }
 }
@@ -433,9 +745,48 @@ function steerMissile(pr, dt) {
   pr.vy = Math.sin(ang) * sp;
 }
 
-function detonate(pr) {
+// A bullet: full damage on a direct hit (no splash), and only chips a tiny hole in rock.
+function bulletHit(pr, victim) {
   pr.dead = true;
-  explode(pr.x, pr.y, pr.radius, pr.damage, pr.owner, pr.weapon, pr.type === 'pellet' ? 1 : 0);
+  const x = Math.round(pr.x), y = Math.round(pr.y);
+  if (victim) {
+    let dmg = now() - victim.spawnedAt < 1500 ? 0 : pr.damage;
+    // sniper headshot: the slug passes above the shoulders
+    if (pr.head && dmg > 0 && pr.y < victim.y - 2.5) { dmg = Math.round(dmg * pr.head); broadcast({ t: 'fx', k: 'head', x, y, id: victim.id, by: pr.owner }); }
+    broadcast({ t: 'boom', x, y, r: 0, k: 4, h: dmg > 0 ? [[victim.id, dmg]] : [] });
+    const sp = Math.hypot(pr.vx, pr.vy) || 1;
+    impact(victim, (pr.vx / sp) * 45, (pr.vy / sp) * 45 - 10, dmg, pr.owner, pr.weapon);
+  } else {
+    terrain.carve(x, y, pr.radius);
+    carves.push([x, y, pr.radius]);
+    broadcast({ t: 'boom', x, y, r: pr.radius, k: 4 });
+  }
+}
+
+function updateHeat(dt) {
+  for (const p of players.values()) {
+    for (const k in p.heat) {
+      if (!p.heat[k]) continue;
+      p.heatIdle[k] = (p.heatIdle[k] || 0) + dt;
+      if (p.heatIdle[k] > 0.25) p.heat[k] = Math.max(0, p.heat[k] - WEAPONS[k].cool * dt);
+      if (p.locked[k] && p.heat[k] < 0.3) p.locked[k] = false;
+    }
+  }
+}
+
+// health regeneration (if enabled) a few seconds after the last hit
+function updateRegen(dt) {
+  if (!cfg.regen) return;
+  const t = now();
+  for (const p of players.values()) {
+    if (p.alive && p.hp < C.MAX_HP && t - (p.lastHurtAt || 0) > 4000) p.hp = Math.min(C.MAX_HP, p.hp + cfg.regen * dt);
+  }
+}
+
+function detonate(pr, victim) {
+  if (pr.type === 'bullet' || pr.type === 'slug') { bulletHit(pr, victim); return; }
+  pr.dead = true;
+  explode(pr.x, pr.y, pr.radius, pr.damage, pr.owner, pr.weapon, pr.type === 'pellet' ? 1 : pr.type === 'mini' ? 6 : 0);
   if (pr.type === 'cluster') {
     const w = WEAPONS[3];
     for (let i = 0; i < w.bomblets; i++) {
@@ -460,13 +811,13 @@ function updateProjectiles(dt) {
     for (let i = 0; i < steps; i++) {
       const nx = pr.x + sx, ny = pr.y + sy;
       if (pr.contact && pr.age > (pr.armAt || 0)) {
-        let hitPlayer = false;
+        let hitPlayer = null;
         for (const p of players.values()) {
           if (!p.alive) continue;
           if (p.id === pr.owner && pr.age < 0.25) continue;
-          if (Math.hypot(p.x - nx, p.y - ny) < C.PLAYER_R + 3) { hitPlayer = true; break; }
+          if (Math.hypot(p.x - nx, p.y - ny) < C.PLAYER_R + (pr.type === 'slug' ? 2 : 3)) { hitPlayer = p; break; }
         }
-        if (hitPlayer) { pr.x = nx; pr.y = ny; detonate(pr); break; }
+        if (hitPlayer) { pr.x = nx; pr.y = ny; detonate(pr, hitPlayer); break; }
       }
       if (terrain.solid(nx, ny)) {
         if (pr.contact) { pr.x = nx; pr.y = ny; detonate(pr); break; }
@@ -485,6 +836,7 @@ function updateProjectiles(dt) {
       pr.x = nx; pr.y = ny;
     }
     if (pr.dead) continue;
+    if (pr.type === 'mini' && pr.age < 0.5) { pr.vx *= 1 + dt * 0.8; pr.vy *= 1 + dt * 0.8; } // little boosters
     if (pr.y > C.WATER_Y + 6) {
       pr.dead = true;
       broadcast({ t: 'fx', k: 'splash', x: pr.x, y: C.WATER_Y });
@@ -511,7 +863,7 @@ function updateCrates(dt) {
       c.landed = true;
       while (terrain.solid(c.x, c.y + 6)) c.y -= 1;
     }
-    if (c.y > C.WATER_Y) { c.dead = true; broadcast({ t: 'fx', k: 'splash', x: c.x, y: C.WATER_Y }); continue; }
+    if (c.y > C.WATER_Y || c.y > C.MAP_H + 50) { c.dead = true; broadcast({ t: 'fx', k: 'splash', x: c.x, y: C.WATER_Y }); continue; }
     for (const p of players.values()) {
       if (p.alive && Math.hypot(p.x - c.x, p.y - c.y) < 16) {
         c.dead = true;
@@ -534,7 +886,8 @@ function snapshot() {
     ps.push({
       id: p.id, n: p.name, c: p.color, al: p.alive ? 1 : 0, hp: Math.max(0, Math.round(p.hp)),
       x: r1(p.x), y: r1(p.y), vx: r1(p.vx), vy: r1(p.vy), a: r1(p.aim * 100) / 100, w: p.weapon,
-      ch: Math.round(p.charge * 100) / 100, f: p.facing, r: p.alive ? p.rope : null, k: p.kills, d: p.deaths, b: p.bot ? 1 : 0, gm: p.gems, lz: p.alive ? p.beam : null, le: Math.round((p.laserEnergy ?? 1) * 100) / 100,
+      ch: Math.round(p.charge * 100) / 100, f: p.facing, r: p.alive ? p.rope : null, k: p.kills, d: p.deaths, b: p.bot ? 1 : 0, gm: p.gems, lz: p.alive ? p.beam : null, ht: heatInfo(p), fl: p.alive && p.flameOn ? 1 : 0, fu: Math.round((p.fuel ?? 1) * 100) / 100, bn: p.alive && p.burnT > 0 ? 1 : 0, le: Math.round((p.laserEnergy ?? 1) * 100) / 100,
+      tm: p.team, am: Math.round(p.armor || 0), st: p.streak || 0, cp: p.caps || 0,
     });
   }
   return {
@@ -543,7 +896,17 @@ function snapshot() {
     pr: projectiles.map((q) => [q.id, q.type, r1(q.x), r1(q.y), r1(q.vx), r1(q.vy), q.fuse ? r1(q.fuse - q.age) : -1, q.owner]),
     cr: crates.map((c) => [c.id, r1(c.x), r1(c.y), c.landed ? 1 : 0]),
     gm: mode === 'harvest' ? gems.map((g) => [g.id, r1(g.x), r1(g.y), g.v, g.embedded ? 1 : 0]) : null,
+    fg: mode === 'ctf' ? flags.map((f) => [f.team, r1(f.x), r1(f.y), f.carrier, f.home ? 1 : 0, r1(f.hx), r1(f.hy)]) : null,
+    ts: mode === 'ctf' ? teamScore : null,
+    ar: armors.filter((a) => !a.taken).map((a) => [a.id, r1(a.x), r1(a.y)]),
+    mt: Math.round((Date.now() - mapStart)) / 1000,
   };
+}
+// heat of the overheating weapons: { weaponIndex: [heat, locked] } (only the ones not cold)
+function heatInfo(p) {
+  let out = null;
+  for (const k in p.heat) if (p.heat[k] > 0 || p.locked[k]) (out || (out = {}))[k] = [Math.round(p.heat[k] * 100) / 100, p.locked[k] ? 1 : 0];
+  return out;
 }
 
 function newPlayer(ws) {
@@ -553,6 +916,7 @@ function newPlayer(ws) {
     hp: 0, alive: false, kills: 0, deaths: 0, lastFire: {}, respawnAt: 0, spawnedAt: 0,
     lastHitBy: 0, lastHitAt: 0, lastHitWeapon: '', gems: 0,
     laserOn: false, laserEnergy: 1, beam: null,
+    heat: {}, heatIdle: {}, locked: {}, team: -1, armor: 0, streak: 0,
   };
 }
 
@@ -568,25 +932,29 @@ const bots = createBots({
   terrain: () => terrain,
   crates: () => crates,
   gems: () => gems,
+  armors: () => armors,
+  flags: () => flags,
   mode: () => mode,
   fire: (p, msg) => handleFire(p, msg),
   drown,
   addPlayer(opts) {
     const p = newPlayer(null);
-    p.bot = true; p.joined = true; p.name = opts.name; p.color = opts.color;
+    p.bot = true; p.joined = true; p.name = opts.name; p.color = p.baseColor = opts.color;
     p.ai = {};
     players.set(p.id, p);
+    joinTeam(p);
     spawnPlayer(p);
     broadcast({ t: 'info', m: `${p.name} joined` });
     return p;
   },
   removePlayer(p) {
+    dropFlag(p);
     players.delete(p.id);
     broadcast({ t: 'leave', id: p.id });
     broadcast({ t: 'info', m: `${p.name} left` });
   },
 });
-const DEFAULT_BOTS = Math.max(0, Math.min(8, Number(process.env.BOTS) || 3));
+const DEFAULT_BOTS = Math.max(0, Math.min(50, Number(process.env.BOTS) || 3));
 
 const wss = new WebSocketServer({ server });
 
@@ -601,13 +969,20 @@ wss.on('connection', (ws) => {
     switch (msg.t) {
       case 'join': {
         if (p.joined) return;
-        p.name = String(msg.name || 'Ninja').replace(/[<>]/g, '').trim().slice(0, 16) || 'Ninja';
-        p.color = /^#[0-9a-fA-F]{6}$/.test(msg.color) ? msg.color : '#e74c3c';
+        p.rawName = String(msg.name || 'Ninja').replace(/[<>]/g, '').trim().slice(0, 16) || 'Ninja';
+        p.color = p.baseColor = /^#[0-9a-fA-F]{6}$/.test(msg.color) ? msg.color : '#e74c3c';
         const firstHuman = ![...players.values()].some((q) => q.joined && !q.bot);
+        // the first player to arrive decides the match + map settings and bots; later joiners keep them
+        if (firstHuman) {
+          const restart = applySettings(msg.cfg || {});
+          if (restart || !terrain) newMap();
+          roundOverAt = 0; roundStart = Date.now(); roundEndAt = cfg.time ? roundStart + cfg.time * 60000 : 0;
+          teamScore[0] = teamScore[1] = 0;
+        }
+        p.name = displayName(p.rawName);
         p.joined = true;
-        // the first player to arrive decides mode + bot setup; later joiners keep it
-        if (firstHuman) { setMode(msg.mode); roundOverAt = 0; }
-        send(p, { t: 'welcome', id: p.id, seed, style, carves, mode, target: HARVEST_TARGET });
+        joinTeam(p);
+        send(p, { t: 'welcome', id: p.id, seed, style, carves, ...settingsInfo() });
         spawnPlayer(p);
         broadcast({ t: 'info', m: `${p.name} joined` });
         if (firstHuman) bots.setCount(msg.bots === undefined ? DEFAULT_BOTS : Number(msg.bots), msg.diff);
@@ -632,6 +1007,14 @@ wss.on('connection', (ws) => {
       case 'fire': handleFire(p, msg); break;
       case 'drown': drown(p); break;
       case 'dig': p.digOn = !!msg.on && p.alive; break;
+      case 'settings': {
+        if (!p.joined) break;
+        const restart = applySettings(msg.cfg || msg);
+        broadcast({ t: 'settings', ...settingsInfo() });
+        broadcast({ t: 'info', m: `${p.name} changed the match settings` });
+        if (restart) startRound();
+        break;
+      }
       case 'dg': { // a human's dig bite, carved locally first so their character can move straight in
         const x = +msg.x, y = +msg.y, t = now();
         if (!p.alive || !Number.isFinite(x) || !Number.isFinite(y)) break;
@@ -640,6 +1023,10 @@ wss.on('connection', (ws) => {
         if (terrain.circleHit(x, y, DIG_RADIUS)) carveOnly(x, y, DIG_RADIUS, 3);
         break;
       }
+      case 'flame':
+        if (msg.on && p.alive) p.weapon = FLAME; // the state update saying so may not have arrived yet
+        p.flameOn = !!msg.on && p.alive && (p.fuel ?? 1) > 0.05;
+        break;
       case 'laser':
         if (!msg.on) p.laserOn = false;
         else if (p.alive && p.laserEnergy > 0.1) p.laserOn = true;
@@ -656,6 +1043,7 @@ wss.on('connection', (ws) => {
   });
 
   ws.on('close', () => {
+    dropFlag(p);
     players.delete(p.id);
     if (p.joined) {
       broadcast({ t: 'leave', id: p.id });
@@ -684,18 +1072,34 @@ setInterval(() => {
   const t = now();
   const dt = Math.min(0.05, (t - lastTick) / 1000);
   lastTick = t;
+  terrain.setTime((t - mapStart) / 1000);
   bots.update(dt);
   updateLasers(dt);
+  updateHeat(dt);
+  updateFlames(dt);
   updateDigging(dt);
   updateProjectiles(dt);
   updateCrates(dt);
   updateGems(dt);
+  updateFlags(dt);
+  updateArmor();
+  updateRegen(dt);
+  if (roundEndAt && t >= roundEndAt && !roundOverAt) finishRound(leader(), 'time');
   if (roundOverAt && t >= roundOverAt) startRound();
   for (const p of players.values()) {
     if (p.joined && !p.alive && t >= p.respawnAt) spawnPlayer(p);
   }
   if (++tickCount % (C.TICK_HZ / C.SNAP_HZ) === 0 && players.size) broadcast(snapshot());
+  // performance watch: report if ticks get slow (e.g. lots of bots on a small VM)
+  const took = now() - t;
+  tickStats.sum += took; tickStats.max = Math.max(tickStats.max, took); tickStats.n++;
+  if (t - tickStats.since > 10000) {
+    const avg = tickStats.sum / tickStats.n;
+    if (tickStats.max > 16 || process.env.TICK_LOG) console.log(`[perf] tick avg ${avg.toFixed(1)} ms, max ${tickStats.max} ms, ${players.size} players, ${projectiles.length} projectiles`);
+    tickStats.sum = 0; tickStats.max = 0; tickStats.n = 0; tickStats.since = t;
+  }
 }, 1000 / C.TICK_HZ);
+const tickStats = { sum: 0, max: 0, n: 0, since: Date.now() };
 
 newMap();
 server.listen(PORT, () => {
