@@ -2957,8 +2957,10 @@
         : winBanner.none ? "Time's up: nobody scored" : winBanner.me ? (hv ? 'YOU WIN THE HARVEST!' : 'YOU WIN!') : `${winBanner.name} wins${hv ? ' the harvest' : ''}!`;
       ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillText(txt, W / 2 + 2, H * 0.3 + 2);
       ctx.fillStyle = tw ? TEAM_COLORS[winBanner.team] : hv ? '#7ff7ff' : '#ffd24a'; ctx.fillText(txt, W / 2, H * 0.3);
-      ctx.font = '15px system-ui, sans-serif'; ctx.fillStyle = '#eee';
-      ctx.fillText((winBanner.reason === 'time' && !winBanner.none ? "Time's up · " : '') + 'New map starting…', W / 2, H * 0.3 + 28);
+      const sub = (winBanner.reason === 'time' && !winBanner.none ? "Time's up · " : '') + 'New map starting…';
+      ctx.font = '600 15px system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillText(sub, W / 2 + 1.5, H * 0.3 + 29.5);
+      ctx.fillStyle = '#eee'; ctx.fillText(sub, W / 2, H * 0.3 + 28);
     }
     // round timer (top centre)
     if (roundEndAt) {
