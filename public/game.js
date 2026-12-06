@@ -16,7 +16,7 @@
     caverns: {
       sky: ['#04060c', '#0a1220', '#101c2e', '#16283c'], stars: 0.25, sun: null,
       mount: ['#121a28', '#0b111b'], top: [[90, 175, 145], [55, 120, 100]], under: [48, 56, 70],
-      rock: [66, 74, 94], rockVar: [36, 38, 48], speck: [110, 225, 255], speckRate: 0.975, glowSpeck: true,
+      rock: [66, 74, 94], rockVar: [36, 38, 48], speck: [150, 128, 220], speckRate: 0.978, glowSpeck: true,
       liquid: ['rgba(10,50,70,0.9)', 'rgba(40,140,160,0.5)', 'rgba(150,240,255,0.5)'], splash: '#8ff0ff',
     },
     canyon: {
@@ -40,6 +40,7 @@
   };
   let theme = THEMES.meadow;
   let lastDigSfx = 0;
+  const DIG_R = 10; // must match DIG_RADIUS in server.js
   let gameMode = 'dm', harvestTarget = 30, winBanner = null;
   const gems = new Map();
   const R = C.PLAYER_R;
@@ -89,7 +90,7 @@
 
   // ------------------------------------------------------------------ state
   let ws = null, myId = 0, connected = false;
-  let terrain = null, terrainCanvas = null, terrainCtx = null, terrainImg = null, terrainPix = null;
+  let terrain = null;
   let time = 0;
 
   const me = {
@@ -112,23 +113,37 @@
   const mouse = { x: 0, y: 0 };
 
   // ------------------------------------------------------------------ audio
-  let actx = null, noiseBuf = null, master = null, humGain = null, humOsc = null;
+  let actx = null, noiseBuf = null, master = null, humGain = null, humOsc = null, sizzleGain = null;
   function initAudio() {
     if (actx) { if (actx.state === 'suspended') actx.resume(); return; }
     try {
       actx = new (window.AudioContext || window.webkitAudioContext)();
       master = actx.createGain();
       master.gain.value = 0.5;
-      master.connect(actx.destination);
+      const comp = actx.createDynamicsCompressor();
+      comp.threshold.value = -10; comp.knee.value = 6; comp.ratio.value = 6;
+      master.connect(comp).connect(actx.destination);
       noiseBuf = actx.createBuffer(1, actx.sampleRate, actx.sampleRate);
       const d = noiseBuf.getChannelData(0);
       for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-      // continuous laser hum, volume driven every frame
-      humOsc = actx.createOscillator(); humOsc.type = 'sawtooth'; humOsc.frequency.value = 140;
-      const hf = actx.createBiquadFilter(); hf.type = 'lowpass'; hf.frequency.value = 1400;
+      // continuous laser sound, volume driven every frame: detuned buzz with tremolo + impact sizzle
+      const bp = actx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1100; bp.Q.value = 0.6;
+      const trem = actx.createGain(); trem.gain.value = 0.75;
+      const lfo = actx.createOscillator(); lfo.frequency.value = 31;
+      const lfoAmt = actx.createGain(); lfoAmt.gain.value = 0.25;
+      lfo.connect(lfoAmt).connect(trem.gain); lfo.start();
       humGain = actx.createGain(); humGain.gain.value = 0;
-      humOsc.connect(hf).connect(humGain).connect(master);
-      humOsc.start();
+      bp.connect(trem).connect(humGain).connect(master);
+      humOsc = [['sawtooth', 220, 1], ['sawtooth', 222.5, 1], ['square', 440, 0.35], ['sine', 110, 0.8]].map(([type, f, v]) => {
+        const o = actx.createOscillator(); o.type = type; o.frequency.value = f;
+        const g = actx.createGain(); g.gain.value = v;
+        o.connect(g).connect(bp); o.start();
+        return { o, f };
+      });
+      const sz = actx.createBufferSource(); sz.buffer = noiseBuf; sz.loop = true;
+      const szf = actx.createBiquadFilter(); szf.type = 'highpass'; szf.frequency.value = 3800;
+      sizzleGain = actx.createGain(); sizzleGain.gain.value = 0;
+      sz.connect(szf).connect(sizzleGain).connect(master); sz.start();
     } catch (e) { actx = null; }
   }
   function volAt(x, y) {
@@ -166,30 +181,56 @@
     hurt() { tone(0.25, 0.2, 'sawtooth', 300, 90); },
 
     click() { tone(0.15, 0.04, 'square', 900, 700); },
+    // loud kill fanfare: heavy bass hit + crack, then a bright rising power-chord arpeggio and a ringing top note
+    kill() {
+      if (!actx) return;
+      tone(1.0, 0.45, 'sine', 180, 40);
+      tone(0.5, 0.25, 'square', 110, 45);
+      noise(0.8, 0.25, 'lowpass', 6000, 300);
+      [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => setTimeout(() => {
+        tone(0.55, 0.28, 'sawtooth', f, f * 1.003);
+        tone(0.35, 0.28, 'square', f * 1.5, f * 1.5);
+        tone(0.25, 0.2, 'triangle', f * 2, f * 2);
+      }, 70 + i * 70));
+      setTimeout(() => {
+        for (const f of [1046.5, 1318.5, 1568]) tone(0.4, 0.9, 'triangle', f, f);
+        tone(0.35, 0.9, 'sine', 2093, 2093);
+        noise(0.25, 0.7, 'highpass', 9000, 6000);
+      }, 360);
+    },
+    zap(x, y) { const v = volAt(x, y); tone(v * 0.35, 0.18, 'sawtooth', 2400, 300); noise(v * 0.25, 0.12, 'bandpass', 5000, 1500); },
+    death() { tone(0.3, 0.5, 'sawtooth', 220, 55); noise(0.2, 0.4, 'lowpass', 800, 100); },
   };
 
-  // ------------------------------------------------------------------ terrain rendering
+  // ------------------------------------------------------------------ terrain rendering (vector)
+  // The terrain is a density field; its 0.5 contour is drawn as cached Path2D shapes per 256 px chunk,
+  // filled with a pre-generated texture pattern and outlined. Carving only rebuilds the touched chunks.
   function px32(r, g, b) { return ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0; }
+  const CH = 256, CELL = 4, CPC = CH / CELL;
+  let texCanvas = null, texPix = null, texPattern = null;
+  let chunks = [], ncx = 0, ncy = 0;
+  let mmCanvas = null, mmDirty = true, mmLast = -1;
+  const SEG = new Float64Array(8);
 
   function buildTerrain(seed, style, carves) {
     theme = THEMES[(STYLES[style] || STYLES[0]).key];
     terrain = new Terrain(seed, style);
-    terrainCanvas = document.createElement('canvas');
-    terrainCanvas.width = MW; terrainCanvas.height = MH;
-    terrainCtx = terrainCanvas.getContext('2d');
-    terrainImg = terrainCtx.createImageData(MW, MH);
-    terrainPix = new Uint32Array(terrainImg.data.buffer);
-    const data = terrain.data;
-    const s = seed % 1000003;
+    texCanvas = document.createElement('canvas');
+    texCanvas.width = MW; texCanvas.height = MH;
+    const tctx = texCanvas.getContext('2d');
+    const img = tctx.createImageData(MW, MH);
+    texPix = new Uint32Array(img.data.buffer);
+    const s = seed % 1000003, th = theme;
+    const sol = new Uint8Array(MW * MH);
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) sol[y * MW + x] = terrain.value(x + 0.5, y + 0.5) >= 0.5 ? 1 : 0;
     for (let x = 0; x < MW; x++) {
       let run = 0;
       for (let y = 0; y < MH; y++) {
         const i = y * MW + x;
-        if (!data[i]) { run = 0; continue; }
+        if (!sol[i]) { run = 0; continue; }
         run++;
         const n = hash2(x >> 1, y >> 1, 31);
         let r, g, b;
-        const th = theme;
         if (run <= 3) { r = th.top[0][0] + n * 25; g = th.top[0][1] + n * 25; b = th.top[0][2] + n * 18; }
         else if (run <= 6) { r = th.top[1][0] + n * 18; g = th.top[1][1] + n * 20; b = th.top[1][2] + n * 12; }
         else if (run <= 9) { r = th.under[0] + n * 12; g = th.under[1] + n * 10; b = th.under[2] + n * 8; }
@@ -205,51 +246,124 @@
           }
         }
         r = Math.max(0, Math.min(255, r)); g = Math.max(0, Math.min(255, g)); b = Math.max(0, Math.min(255, b));
-        terrainPix[i] = px32(r | 0, g | 0, b | 0);
+        texPix[i] = px32(r | 0, g | 0, b | 0);
       }
     }
-    // darker underside of overhangs
-    for (let y = 0; y < MH - 1; y++) {
-      for (let x = 0; x < MW; x++) {
-        const i = y * MW + x;
-        if (data[i] && !data[i + MW]) { darken(i, 0.6); if (y > 0 && data[i - MW]) darken(i - MW, 0.8); }
+    // bleed colors one pixel into the air so anti-aliased edges never sample transparent texels
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+      const i = y * MW + x;
+      if (sol[i]) continue;
+      const c = (y + 1 < MH && sol[i + MW]) ? texPix[i + MW] : (y > 0 && sol[i - MW]) ? texPix[i - MW]
+        : (x + 1 < MW && sol[i + 1]) ? texPix[i + 1] : (x > 0 && sol[i - 1]) ? texPix[i - 1] : 0;
+      if (c) texPix[i] = c;
+    }
+    tctx.putImageData(img, 0, 0);
+    texPattern = ctx.createPattern(texCanvas, 'no-repeat');
+    const tr = th.top[0];
+    theme.edgeTop = `rgba(${Math.min(255, tr[0] + 60)},${Math.min(255, tr[1] + 60)},${Math.min(255, tr[2] + 50)},0.55)`;
+    ncx = Math.ceil(MW / CH); ncy = Math.ceil(MH / CH);
+    chunks = [];
+    for (let k = 0; k < ncx * ncy; k++) chunks.push({ dirty: true, fill: null, edge: null, top: null, under: null });
+    for (const c of carves) terrain.carve(c[0], c[1], c[2]);
+    mmDirty = true; mmLast = -1;
+  }
+
+  function markDirty(x0, y0, x1, y1) {
+    const cx0 = clamp(Math.floor((x0 - CELL) / CH), 0, ncx - 1), cx1 = clamp(Math.floor((x1 + CELL) / CH), 0, ncx - 1);
+    const cy0 = clamp(Math.floor((y0 - CELL) / CH), 0, ncy - 1), cy1 = clamp(Math.floor((y1 + CELL) / CH), 0, ncy - 1);
+    for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) chunks[cy * ncx + cx].dirty = true;
+    mmDirty = true;
+  }
+
+  function buildChunk(c, cx, cy) {
+    const T = terrain, nw = T.nw, f = T.f;
+    const fill = new Path2D(), edge = new Path2D(), top = new Path2D(), under = new Path2D();
+    // fill covers one extra cell on each side so neighbouring chunks overlap (no anti-aliasing seams)
+    const ci0 = Math.max(0, cx * CPC - 1), ci1 = Math.min(nw - 1, (cx + 1) * CPC + 1);
+    const cj0 = Math.max(0, cy * CPC - 1), cj1 = Math.min(T.nh - 1, (cy + 1) * CPC + 1);
+    const ei0 = cx * CPC, ei1 = (cx + 1) * CPC, ej0 = cy * CPC, ej1 = (cy + 1) * CPC;
+    for (let j = cj0; j < cj1; j++) {
+      let run = -1;
+      for (let i = ci0; i <= ci1; i++) {
+        let full = false, empty = true;
+        if (i < ci1) {
+          const k = j * nw + i;
+          const a = f[k], b = f[k + 1], d = f[k + nw], e = f[k + nw + 1];
+          full = a >= 0.5 && b >= 0.5 && d >= 0.5 && e >= 0.5;
+          empty = a < 0.5 && b < 0.5 && d < 0.5 && e < 0.5;
+        }
+        if (full) { if (run < 0) run = i; continue; }
+        if (run >= 0) { fill.rect(run * CELL, j * CELL, (i - run) * CELL, CELL); run = -1; }
+        if (i === ci1 || empty) continue;
+        for (const poly of T.cellPolys(i, j)) {
+          fill.moveTo(poly[0][0], poly[0][1]);
+          for (let q = 1; q < poly.length; q++) fill.lineTo(poly[q][0], poly[q][1]);
+          fill.closePath();
+        }
+        if (i < ei0 || i >= ei1 || j < ej0 || j >= ej1) continue;
+        const n = T.cellSegs(i, j, SEG);
+        for (let q = 0; q < n; q++) {
+          const x1 = SEG[q * 4], y1 = SEG[q * 4 + 1], x2 = SEG[q * 4 + 2], y2 = SEG[q * 4 + 3];
+          const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
+          edge.moveTo(x1, y1); edge.lineTo(x2, y2);
+          // solid is on the right of the segment, so the outward normal is (dy, -dx)
+          if (dx > 0.35 * len) { top.moveTo(x1, y1); top.lineTo(x2, y2); }
+          else if (dx < -0.35 * len) { under.moveTo(x1, y1); under.lineTo(x2, y2); }
+        }
       }
     }
-    for (const c of carves) applyCarve(c[0], c[1], c[2], false, true);
-    terrainCtx.putImageData(terrainImg, 0, 0);
+    c.fill = fill; c.edge = edge; c.top = top; c.under = under; c.dirty = false;
   }
 
-  function darken(i, f) {
-    const c = terrainPix[i];
-    terrainPix[i] = px32(Math.max(18, (c & 255) * f) | 0, Math.max(14, ((c >> 8) & 255) * f) | 0, Math.max(12, ((c >> 16) & 255) * f) | 0);
+  function drawTerrain(x0, y0, x1, y1) {
+    const cx0 = clamp(Math.floor(x0 / CH), 0, ncx - 1), cx1 = clamp(Math.floor(x1 / CH), 0, ncx - 1);
+    const cy0 = clamp(Math.floor(y0 / CH), 0, ncy - 1), cy1 = clamp(Math.floor(y1 / CH), 0, ncy - 1);
+    const vis = [];
+    for (let cy = cy0; cy <= cy1; cy++) for (let cx = cx0; cx <= cx1; cx++) {
+      const c = chunks[cy * ncx + cx];
+      if (c.dirty) buildChunk(c, cx, cy);
+      vis.push(c);
+    }
+    ctx.fillStyle = texPattern;
+    for (const c of vis) ctx.fill(c.fill);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 2.6;
+    for (const c of vis) ctx.stroke(c.under);
+    ctx.strokeStyle = 'rgba(10,6,4,0.55)'; ctx.lineWidth = 1.3;
+    for (const c of vis) ctx.stroke(c.edge);
+    ctx.strokeStyle = theme.edgeTop; ctx.lineWidth = 0.9;
+    for (const c of vis) ctx.stroke(c.top);
   }
 
-  function applyCarve(x, y, r, fx, noBlit) {
-    x = Math.round(x); y = Math.round(y); r = Math.round(r);
+  function minimapCanvas() {
+    if (!mmCanvas) { mmCanvas = document.createElement('canvas'); mmCanvas.width = Math.ceil(MW / 8); mmCanvas.height = Math.ceil(MH / 8); }
+    if (mmDirty && time - mmLast > 0.4) {
+      mmDirty = false; mmLast = time;
+      const w = mmCanvas.width, h = mmCanvas.height, mctx = mmCanvas.getContext('2d');
+      const img = mctx.createImageData(w, h), u = new Uint32Array(img.data.buffer);
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+        const wx = x * 8 + 4, wy = y * 8 + 4;
+        if (wx < MW && wy < MH && terrain.solid(wx, wy)) u[y * w + x] = texPix[wy * MW + wx] | 0xff000000;
+      }
+      mctx.putImageData(img, 0, 0);
+    }
+    return mmCanvas;
+  }
+
+  function applyCarve(x, y, r, fx) {
     if (fx) {
       const n = Math.min(45, r * 1.3);
       for (let k = 0; k < n; k++) {
         const a = Math.random() * TAU, d = Math.random() * r;
         const px = Math.round(x + Math.cos(a) * d), py = Math.round(y + Math.sin(a) * d);
-        if (!terrain.solid(px, py)) continue;
-        const c = terrainPix[py * MW + px];
+        if (!terrain.solid(px, py) || py >= MH) continue;
+        const c = texPix[py * MW + px];
         const sp = rand(60, 120 + r * 7);
         particles.push({ type: 'debris', x: px, y: py, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 120, life: rand(0.8, 1.8), max: 1.8, size: rand(1.2, 2.8), grav: 1, color: `rgb(${c & 255},${(c >> 8) & 255},${(c >> 16) & 255})` });
       }
     }
-    terrain.carve(x, y, r);
-    const rr = r + 3, r2 = r * r, rr2 = rr * rr;
-    const x0 = Math.max(0, x - rr), x1 = Math.min(MW - 1, x + rr);
-    const y0 = Math.max(0, y - rr), y1 = Math.min(MH - 1, y + rr);
-    for (let yy = y0; yy <= y1; yy++) {
-      for (let xx = x0; xx <= x1; xx++) {
-        const d2 = (xx - x) * (xx - x) + (yy - y) * (yy - y);
-        const i = yy * MW + xx;
-        if (d2 <= r2) terrainPix[i] = 0;
-        else if (d2 <= rr2 && terrain.data[i]) darken(i, 0.72);
-      }
-    }
-    if (!noBlit && x1 >= x0 && y1 >= y0) terrainCtx.putImageData(terrainImg, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1);
+    const rc = terrain.carve(x, y, r);
+    markDirty(rc[0], rc[1], rc[2], rc[3]);
   }
 
   // ------------------------------------------------------------------ local physics (see Shared.Phys)
@@ -264,13 +378,27 @@
 
   function updateMe(dt) {
     if (!me.alive) return;
-    const left = keys.KeyA || keys.ArrowLeft, right = keys.KeyD || keys.ArrowRight;
+    const left = held('left'), right = held('right');
     const input = {
       dir: (right ? 1 : 0) - (left ? 1 : 0),
-      up: !!(keys.KeyW || keys.ArrowUp),
-      down: !!(keys.KeyS || keys.ArrowDown),
+      up: held('up'),
+      down: held('down'),
     };
     const hooked = Phys.stepBody(terrain, me, input, dt);
+    if (me.digging) {
+      // bite out a hole in front (locally right away, then tell the server) and push into it
+      me.digT = (me.digT || 0) + dt;
+      if (me.digT >= 0.07) {
+        me.digT = 0;
+        const x = Math.round(me.x + Math.cos(me.aim) * (R + 3)), y = Math.round(me.y + Math.sin(me.aim) * (R + 3));
+        if (terrain.circleHit(x, y, DIG_R)) {
+          applyCarve(x, y, DIG_R, true);
+          net({ t: 'dg', x, y });
+          if (time - lastDigSfx > 0.12) { lastDigSfx = time; noise(0.2, 0.09, 'lowpass', 900, 150); }
+        }
+      }
+      Phys.digMove(terrain, me, me.aim, dt);
+    }
     if (hooked) {
       sfx.hook(hooked.x, hooked.y);
       net({ t: 'rope', k: 'hook', x: hooked.x, y: hooked.y });
@@ -424,6 +552,12 @@
         feed.push({ parts: entry, t: 6 });
         const p = posOf(m.v);
         if (p) deathFx(p.x, p.y, v.c);
+        if (m.k === myId && m.v !== myId) {
+          sfx.kill();
+          const vp = posOf(m.v);
+          if (vp) particles.push({ type: 'text', x: vp.x, y: vp.y - 26, vx: 0, vy: -30, life: 1.8, max: 1.8, text: 'KILL!', color: '#ffd24a', grav: 0 });
+        }
+        if (m.v === myId) sfx.death();
         if (m.v === myId) { me.alive = false; me.deadAt = time; resetRope(); me.charging = false; stopLaser(); }
         break;
       }
@@ -612,7 +746,7 @@
   }
 
   const LASER = WEAPONS.findIndex((w) => w.key === 'laser');
-  let beams = [];
+  let beams = [], lastBeamCount = 0;
   function traceLocalBeam() {
     const w = WEAPONS[LASER], dx = Math.cos(me.aim), dy = Math.sin(me.aim);
     const sx = me.x + dx * (R + 4), sy = me.y + dy * (R + 4);
@@ -631,10 +765,13 @@
       const sx = r.x + Math.cos(r.aim) * (R + 4), sy = r.y + Math.sin(r.aim) * (R + 4);
       beams.push({ x1: sx, y1: sy, x2: r.beam[0], y2: r.beam[1], hit: true, color: r.color });
     }
-    let hum = 0;
+    let hum = 0, sizzle = 0;
+    if (beams.length > lastBeamCount) sfx.zap(beams[beams.length - 1].x1, beams[beams.length - 1].y1);
+    lastBeamCount = beams.length;
     for (const b of beams) {
       hum = Math.max(hum, volAt(b.x2, b.y2), volAt(b.x1, b.y1));
       if (b.hit) {
+        sizzle = Math.max(sizzle, volAt(b.x2, b.y2));
         for (let i = 0; i < 2; i++) {
           const a = Math.random() * TAU, sp = rand(40, 180);
           particles.push({ type: 'spark', x: b.x2, y: b.y2, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: 0.25, max: 0.25, size: 1.4, grav: 0.4, color: Math.random() < 0.5 ? '#ffffff' : '#9ff4ff' });
@@ -643,8 +780,11 @@
       }
     }
     if (humGain) {
-      humGain.gain.setTargetAtTime(beams.length ? 0.09 * hum : 0, actx.currentTime, 0.03);
-      humOsc.frequency.setTargetAtTime(beams.length ? 150 + Math.sin(time * 40) * 12 : 140, actx.currentTime, 0.02);
+      const t = actx.currentTime, on = beams.length > 0;
+      humGain.gain.setTargetAtTime(on ? 0.26 * hum : 0, t, 0.025);
+      sizzleGain.gain.setTargetAtTime(on ? 0.09 * sizzle * (0.7 + Math.random() * 0.6) : 0, t, 0.02);
+      const wob = 1 + Math.sin(time * 9) * 0.03 + Math.sin(time * 53) * 0.01;
+      for (const h of humOsc) h.o.frequency.setTargetAtTime(h.f * (on ? wob : 1), t, 0.02);
     }
   }
   function drawBeams() {
@@ -688,32 +828,135 @@
     shake = Math.max(0, shake - dt * 30);
   }
 
-  // ------------------------------------------------------------------ input
-  window.addEventListener('keydown', (e) => {
-    if (!joinEl.classList.contains('hidden')) {
-      if (e.code === 'Enter') playBtn.click();
-      return;
-    }
-    if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
-    if (e.repeat) return;
-    keys[e.code] = true;
-    initAudio();
-    if (e.code === 'Space') {
+  // ------------------------------------------------------------------ input + rebindable keys
+  const ACTIONS = [
+    ['left', 'Walk / swing left', ['KeyA', 'ArrowLeft']],
+    ['right', 'Walk / swing right', ['KeyD', 'ArrowRight']],
+    ['up', 'Climb rope up / jump', ['KeyW', 'ArrowUp']],
+    ['down', 'Slide down the rope', ['KeyS', 'ArrowDown']],
+    ['jump', 'Jump / let go of rope', ['Space']],
+    ['dig', 'Dig toward the cursor', ['KeyX', 'KeyF']],
+    ['fire', 'Fire (hold to charge)', []],
+    ['rope', 'Shoot / release rope', []],
+    ['prev', 'Previous weapon', ['KeyQ']],
+    ['next', 'Next weapon', ['KeyE']],
+    ['w1', 'Bazooka', ['Digit1']], ['w2', 'Grenade', ['Digit2']], ['w3', 'Shotgun', ['Digit3']],
+    ['w4', 'Cluster bomb', ['Digit4']], ['w5', 'Guided missile', ['Digit5']], ['w6', 'Laser', ['Digit6']],
+    ['botAdd', 'Add a bot', ['KeyB']],
+    ['botDel', 'Remove a bot', ['KeyN']],
+    ['help', 'Show / hide help', ['KeyH']],
+    ['keys', 'Key config (this menu)', ['KeyK']],
+  ];
+  let binds = {};
+  try { binds = JSON.parse(localStorage.getItem('shrapnel.keys') || '{}') || {}; } catch (e) { binds = {}; }
+  for (const [id, , def] of ACTIONS) if (!Array.isArray(binds[id])) binds[id] = def.slice(0, 2);
+  let codeToAction = {};
+  function rebuildBinds() {
+    codeToAction = {};
+    for (const [id] of ACTIONS) for (const c of binds[id]) if (c) codeToAction[c] = id;
+    try { localStorage.setItem('shrapnel.keys', JSON.stringify(binds)); } catch (e) {}
+  }
+  rebuildBinds();
+  const held = (id) => binds[id].some((c) => c && keys[c]);
+  function keyName(c) {
+    if (!c) return '—';
+    if (c.startsWith('Key')) return c.slice(3);
+    if (c.startsWith('Digit')) return c.slice(5);
+    if (c.startsWith('Arrow')) return { ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓' }[c];
+    if (c.startsWith('Numpad')) return 'Num' + c.slice(6);
+    return c.replace('Left', ' L').replace('Right', ' R');
+  }
+  const keyLabel = (id) => binds[id].filter(Boolean).map(keyName).join('/') || '—';
+
+  function onAction(id) {
+    if (id === 'jump') {
       if (me.rope.state !== 0) {
         if (me.rope.state === 2) me.vy -= 60;
         resetRope();
       } else me.jumpQueued = 0.15;
+    } else if (id === 'up') { if (me.rope.state === 0) me.jumpQueued = 0.15; }
+    else if (id === 'dig') setDig(true);
+    else if (id === 'fire') startFire();
+    else if (id === 'rope') toggleRope();
+    else if (id === 'prev') selectWeapon(me.weapon - 1);
+    else if (id === 'next') selectWeapon(me.weapon + 1);
+    else if (id[0] === 'w' && id.length === 2) selectWeapon(+id[1] - 1);
+    else if (id === 'botAdd') net({ t: 'bots', d: 1 });
+    else if (id === 'botDel') net({ t: 'bots', d: -1 });
+    else if (id === 'help') { showHelp = !showHelp; helpTimer = 1e9; }
+    else if (id === 'keys') openKeyCfg();
+  }
+  function onActionUp(id) {
+    if (id === 'dig' && !held('dig')) setDig(false);
+    if (id === 'fire' && !held('fire')) releaseFire();
+  }
+
+  // key config panel
+  const cfgEl = document.getElementById('keycfg'), cfgRows = document.getElementById('keyrows');
+  let capture = null; // [actionId, slot] while waiting for a key
+  function renderKeyCfg() {
+    cfgRows.innerHTML = '';
+    for (const [id, label] of ACTIONS) {
+      const row = document.createElement('div'); row.className = 'krow';
+      const l = document.createElement('span'); l.textContent = label; row.appendChild(l);
+      for (let slot = 0; slot < 2; slot++) {
+        const btn = document.createElement('button'); btn.className = 'kbtn';
+        const waiting = capture && capture[0] === id && capture[1] === slot;
+        btn.textContent = waiting ? 'press a key…' : keyName(binds[id][slot]);
+        if (waiting) btn.classList.add('wait');
+        btn.onclick = () => { capture = [id, slot]; renderKeyCfg(); };
+        row.appendChild(btn);
+      }
+      cfgRows.appendChild(row);
     }
-    if ((e.code === 'KeyW' || e.code === 'ArrowUp') && me.rope.state === 0) me.jumpQueued = 0.15;
-    if (e.code.startsWith('Digit')) { const n = +e.code.slice(5) - 1; if (n >= 0 && n < WEAPONS.length) selectWeapon(n); }
-    if (e.code === 'KeyQ') selectWeapon(me.weapon - 1);
-    if (e.code === 'KeyE') selectWeapon(me.weapon + 1);
-    if (e.code === 'KeyH') { showHelp = !showHelp; helpTimer = 1e9; }
-    if (e.code === 'KeyF') setDig(true);
-    if (e.code === 'KeyB') net({ t: 'bots', d: 1 });
-    if (e.code === 'KeyN') net({ t: 'bots', d: -1 });
+  }
+  function openKeyCfg() {
+    for (const k in keys) keys[k] = false;
+    releaseFire(); setDig(false);
+    capture = null; renderKeyCfg();
+    cfgEl.classList.remove('hidden');
+  }
+  function closeKeyCfg() { capture = null; cfgEl.classList.add('hidden'); }
+  const keyCfgOpen = () => !cfgEl.classList.contains('hidden');
+  document.getElementById('keyreset').onclick = () => {
+    for (const [id, , def] of ACTIONS) binds[id] = def.slice(0, 2);
+    rebuildBinds(); capture = null; renderKeyCfg();
+  };
+  document.getElementById('keyclose').onclick = closeKeyCfg;
+  document.getElementById('keyopen').onclick = (e) => { e.preventDefault(); openKeyCfg(); };
+
+  window.addEventListener('keydown', (e) => {
+    if (keyCfgOpen()) {
+      e.preventDefault();
+      if (capture) {
+        const [id, slot] = capture;
+        if (e.code === 'Escape') { /* cancel */ }
+        else if (e.code === 'Backspace' || e.code === 'Delete') binds[id][slot] = null;
+        else {
+          for (const [o] of ACTIONS) binds[o] = binds[o].map((c) => (c === e.code ? null : c)); // a key does one thing
+          binds[id][slot] = e.code;
+        }
+        capture = null; rebuildBinds(); renderKeyCfg();
+      } else if (e.code === 'Escape' || codeToAction[e.code] === 'keys') closeKeyCfg();
+      return;
+    }
+    if (!joinEl.classList.contains('hidden')) {
+      if (e.code === 'Enter') playBtn.click();
+      return;
+    }
+    if (e.code === 'Escape') { openKeyCfg(); return; }
+    const id = codeToAction[e.code];
+    if (id || ['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+    if (e.repeat) return;
+    keys[e.code] = true;
+    initAudio();
+    if (id) onAction(id);
   });
-  window.addEventListener('keyup', (e) => { keys[e.code] = false; if (e.code === 'KeyF') setDig(false); });
+  window.addEventListener('keyup', (e) => {
+    keys[e.code] = false;
+    const id = codeToAction[e.code];
+    if (id) onActionUp(id);
+  });
   window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; releaseFire(); setDig(false); });
   window.addEventListener('mousemove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
   canvas.addEventListener('mousedown', (e) => {
@@ -991,23 +1234,63 @@
     ctx.restore();
   }
 
+  const GEM_PAL = {
+    1: { rgb: '90,235,255', light: '#e6feff', mid: '#38dcff', dark: '#0b6f99', deep: '#063e5c', line: '#011620' },
+    3: { rgb: '255,90,245', light: '#fff0fe', mid: '#ff45ee', dark: '#a0128f', deep: '#5c0852', line: '#1c0019' },
+  };
   function drawGem(g) {
-    const big = g.v >= 3;
-    const s = big ? 5 : 3.5;
-    const pulse = 0.6 + 0.4 * Math.sin(time * 4 + g.id);
+    const P = GEM_PAL[g.v >= 3 ? 3 : 1];
+    const s = g.v >= 3 ? 9.5 : 7;
+    const pulse = 0.7 + 0.3 * Math.sin(time * 4 + g.id);
     ctx.save();
     ctx.translate(g.x, g.y);
-    // glow so buried crystals are visible through the rock
-    const gl = ctx.createRadialGradient(0, 0, 0, 0, 0, s * 3);
-    gl.addColorStop(0, `rgba(${big ? '255,120,255' : '110,240,255'},${(g.embedded ? 0.35 : 0.55) * pulse})`);
-    gl.addColorStop(1, 'rgba(110,240,255,0)');
+    // additive glow, visible through rock and from far away
+    ctx.globalCompositeOperation = 'lighter';
+    const gl = ctx.createRadialGradient(0, 0, 0, 0, 0, s * 5);
+    gl.addColorStop(0, `rgba(${P.rgb},${0.7 * pulse})`);
+    gl.addColorStop(0.3, `rgba(${P.rgb},${0.25 * pulse})`);
+    gl.addColorStop(1, `rgba(${P.rgb},0)`);
     ctx.fillStyle = gl;
-    ctx.beginPath(); ctx.arc(0, 0, s * 3, 0, TAU); ctx.fill();
-    ctx.globalAlpha = g.embedded ? 0.65 : 1;
-    ctx.fillStyle = big ? '#ff7cf5' : '#5ff0ff';
-    ctx.beginPath(); ctx.moveTo(0, -s); ctx.lineTo(s * 0.75, 0); ctx.lineTo(0, s); ctx.lineTo(-s * 0.75, 0); ctx.closePath(); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.8)';
-    ctx.beginPath(); ctx.moveTo(0, -s); ctx.lineTo(s * 0.35, -s * 0.1); ctx.lineTo(-s * 0.2, -s * 0.1); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, s * 5, 0, TAU); ctx.fill();
+    if (g.embedded) { // pulsing ring marks crystals still stuck in the rock
+      const ph = (time * 0.9 + g.id * 0.37) % 1;
+      ctx.strokeStyle = `rgba(${P.rgb},${0.9 * (1 - ph)})`; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(0, 0, s * (1.4 + ph * 2.6), 0, TAU); ctx.stroke();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.translate(0, g.embedded ? 0 : Math.sin(time * 3 + g.id) * 1.2);
+    // faceted crystal: four shaded facets around an off-centre apex, with a hard dark outline
+    const T = [0, -s], Rr = [s * 0.75, -s * 0.05], B = [0, s], L = [-s * 0.75, -s * 0.05], M = [-s * 0.12, -s * 0.22];
+    const facet = (p1, p2, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(M[0], M[1]); ctx.lineTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.closePath(); ctx.fill(); };
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = P.line; ctx.lineWidth = 2.6;
+    ctx.beginPath(); ctx.moveTo(T[0], T[1]); ctx.lineTo(Rr[0], Rr[1]); ctx.lineTo(B[0], B[1]); ctx.lineTo(L[0], L[1]); ctx.closePath(); ctx.stroke();
+    facet(L, T, P.light);
+    facet(T, Rr, P.mid);
+    facet(L, B, P.dark);
+    facet(B, Rr, P.deep);
+    // moving glint sweeping across the gem every couple of seconds
+    const sweep = ((time * 0.55 + g.id * 0.13) % 1.6) - 0.3;
+    if (sweep >= 0 && sweep <= 1) {
+      ctx.save();
+      ctx.beginPath(); ctx.moveTo(T[0], T[1]); ctx.lineTo(Rr[0], Rr[1]); ctx.lineTo(B[0], B[1]); ctx.lineTo(L[0], L[1]); ctx.closePath(); ctx.clip();
+      const gx = -s + sweep * 2 * s;
+      ctx.fillStyle = 'rgba(255,255,255,0.85)';
+      ctx.beginPath(); ctx.moveTo(gx - s * 0.2, -s); ctx.lineTo(gx + s * 0.25, -s); ctx.lineTo(gx - s * 0.25, s); ctx.lineTo(gx - s * 0.7, s); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(-s * 0.28, -s * 0.42, s * 0.13, 0, TAU); ctx.fill();
+    // star twinkle
+    const tw = Math.max(0, Math.sin(time * 2.3 + g.id * 1.7));
+    if (tw > 0.5) {
+      const k = ((tw - 0.5) / 0.5) * s * 1.6, cx = s * 0.35, cy = -s * 0.55;
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.lineWidth = 1.1;
+      ctx.beginPath(); ctx.moveTo(cx - k, cy); ctx.lineTo(cx + k, cy); ctx.moveTo(cx, cy - k); ctx.lineTo(cx, cy + k); ctx.stroke();
+      ctx.lineWidth = 0.7;
+      ctx.beginPath(); ctx.moveTo(cx - k * 0.4, cy - k * 0.4); ctx.lineTo(cx + k * 0.4, cy + k * 0.4); ctx.moveTo(cx + k * 0.4, cy - k * 0.4); ctx.lineTo(cx - k * 0.4, cy + k * 0.4); ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -1095,9 +1378,7 @@
     drawWater(camX - 10, camX + vw + 10, camY + vh, false);
 
     // terrain (only the visible part)
-    const tx0 = clamp(Math.floor(camX), 0, MW), ty0 = clamp(Math.floor(camY), 0, MH);
-    const tx1 = clamp(Math.ceil(camX + vw) + 1, 0, MW), ty1 = clamp(Math.ceil(camY + vh) + 1, 0, MH);
-    if (tx1 > tx0 && ty1 > ty0) ctx.drawImage(terrainCanvas, tx0, ty0, tx1 - tx0, ty1 - ty0, tx0, ty0, tx1 - tx0, ty1 - ty0);
+    drawTerrain(camX - 4, camY - 4, camX + vw + 4, camY + vh + 4);
 
     for (const c of crates.values()) drawCrate(c);
     for (const g of gems.values()) drawGem(g);
@@ -1208,20 +1489,24 @@
     const all = [{ name: me.name, color: me.color, k: me.kills, d: me.deaths, g: me.gems || 0, self: true }];
     for (const r of remotes.values()) all.push({ name: r.name, color: r.color, k: r.kills, d: r.deaths, g: r.gems || 0 });
     all.sort(harvest ? (a, b) => b.g - a.g || b.k - a.k : (a, b) => b.k - a.k || a.d - b.d);
-    const sw = 190, sx = W - sw - 16;
+    const sw = harvest ? 230 : 190, sx = W - sw - 16;
     let sy = 16;
     ctx.fillStyle = 'rgba(12,10,26,0.65)';
     roundRect(sx, sy, sw, 26 + all.length * 18, 8); ctx.fill();
     ctx.font = 'bold 11px system-ui, sans-serif'; ctx.fillStyle = '#9a92b0'; ctx.textAlign = 'left';
     ctx.fillText('PLAYER', sx + 10, sy + 17);
-    ctx.textAlign = 'right'; ctx.fillText(harvest ? `◆ / ${harvestTarget}   K` : 'K / D', sx + sw - 10, sy + 17);
+    ctx.textAlign = 'right';
+    if (harvest) { ctx.fillStyle = '#7ff7ff'; ctx.fillText(`◆/${harvestTarget}`, sx + sw - 62, sy + 17); ctx.fillStyle = '#9a92b0'; }
+    ctx.fillText('K / D', sx + sw - 10, sy + 17);
     for (let i = 0; i < all.length; i++) {
       const e = all[i], y = sy + 36 + i * 18;
       ctx.textAlign = 'left'; ctx.fillStyle = e.color;
       ctx.font = (e.self ? 'bold ' : '') + '12px system-ui, sans-serif';
       ctx.fillText((e.self ? '▸ ' : '') + e.name, sx + 10, y);
-      ctx.textAlign = 'right'; ctx.fillStyle = '#eee';
-      ctx.fillText(harvest ? `${e.g}   ${e.k}` : `${e.k} / ${e.d}`, sx + sw - 10, y);
+      ctx.textAlign = 'right';
+      if (harvest) { ctx.fillStyle = '#7ff7ff'; ctx.fillText(String(e.g), sx + sw - 62, y); }
+      ctx.fillStyle = '#eee';
+      ctx.fillText(`${e.k} / ${e.d}`, sx + sw - 10, y);
     }
     sy += 36 + all.length * 18;
 
@@ -1245,7 +1530,7 @@
     ctx.fillStyle = 'rgba(12,10,26,0.6)';
     roundRect(mx - 4, my - 4, mmW + 8, mmH + 8, 6); ctx.fill();
     ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(terrainCanvas, mx, my, mmW, mmH);
+    ctx.drawImage(minimapCanvas(), mx, my, mmW, mmH);
     const k = mmW / MW;
     ctx.fillStyle = theme.liquid[0];
     ctx.fillRect(mx, my + C.WATER_Y * k, mmW, mmH - C.WATER_Y * k);
@@ -1255,6 +1540,7 @@
     if (me.alive) { ctx.fillStyle = '#fff'; ctx.fillRect(mx + me.x * k - 3, my + me.y * k - 3, 6, 6); ctx.fillStyle = me.color; ctx.fillRect(mx + me.x * k - 2, my + me.y * k - 2, 4, 4); }
     ctx.fillStyle = '#ff6b6b';
     for (const c of crates.values()) ctx.fillRect(mx + c.x * k - 1.5, my + c.y * k - 1.5, 3, 3);
+    for (const g of gems.values()) { ctx.fillStyle = g.v >= 3 ? '#ff8cf7' : '#6ff4ff'; ctx.fillRect(mx + g.x * k - 1, my + g.y * k - 1, 2, 2); }
 
     if (winBanner) {
       winBanner.t -= 1 / 60;
@@ -1283,8 +1569,9 @@
 
     // help
     if (showHelp) {
-      const lines = ['Mouse: aim', 'LMB: fire (hold = power)', 'RMB: shoot / release rope', 'A/D: walk · swing', 'W/S: climb rope · W jump', 'Space: jump / let go', 'F / middle mouse: dig', '1-6, Q/E, wheel: weapon', 'B / N: add / remove bot', 'H: hide help'];
-      const hw = 190, hh = lines.length * 16 + 14, hx = W - hw - 16, hy = H - hh - 16;
+      const k = keyLabel;
+      const lines = ['Mouse: aim', 'LMB: fire (hold = power)', 'RMB: shoot / release rope', `${k('left')} ${k('right')}: walk · swing`, `${k('up')} ${k('down')}: climb rope · jump`, `${k('jump')}: jump / let go`, `${k('dig')} / middle mouse: dig`, `${k('prev')} ${k('next')}, wheel: weapon`, `${k('botAdd')} ${k('botDel')}: add / remove bot`, `${k('keys')} / Esc: key config`, `${k('help')}: hide help`];
+      const hw = 215, hh = lines.length * 16 + 14, hx = W - hw - 16, hy = H - hh - 16;
       ctx.globalAlpha = clamp(helpTimer, 0, 1);
       ctx.fillStyle = 'rgba(12,10,26,0.6)';
       roundRect(hx, hy, hw, hh, 8); ctx.fill();

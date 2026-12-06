@@ -223,6 +223,7 @@ module.exports = function createBots(api) {
     if (tgt && tgt.alive) { p.cursorX = tgt.x; p.cursorY = tgt.y; }
 
     // ---- weapons
+    p.digOn = false;
     if (ai.pending && ai.pending.w === 5) {
       // continuous laser: sweep the beam over the target with a drifting aim error
       const pend = ai.pending;
@@ -292,7 +293,9 @@ module.exports = function createBots(api) {
         if (dir) {
           ai.stuckT = Math.abs(b.x - ai.lastX) < 0.4 ? ai.stuckT + dt : 0;
           if (ai.stuckT > 0.2) b.jumpQueued = 0.15;
-          if (ai.stuckT > 0.8) { tryRope(T, p, b, dir, false); ai.stuckT = 0; }
+          // still blocked after jumping: tunnel through, and if that doesn't help, rope over
+          if (ai.stuckT > 0.45 && !ai.digT) { ai.digT = 1.2; ai.digDir = dir; }
+          if (ai.stuckT > 1.8) { tryRope(T, p, b, dir, false); ai.stuckT = 0; }
         }
         if (want && Math.abs(gdx) > 500 && Math.random() < dt * 0.8) tryRope(T, p, b, want, false);
       } else {
@@ -301,10 +304,19 @@ module.exports = function createBots(api) {
       }
     }
     ai.lastX = b.x;
+    if (ai.digT > 0) {
+      ai.digT = Math.max(0, ai.digT - dt);
+      if (!ai.pending) {
+        p.digOn = true;
+        p.aim = ai.digDir > 0 ? -0.2 : Math.PI + 0.2; // slightly upward so the tunnel stays walkable
+        dir = ai.digDir;
+      }
+    }
 
     const input = { dir, up, down: false };
     Phys.stepBody(T, b, input, dt / 2);
     Phys.stepBody(T, b, input, dt / 2);
+    if (p.digOn) Phys.digMove(T, b, p.aim, dt);
 
     p.x = b.x; p.y = b.y; p.vx = b.vx; p.vy = b.vy;
     p.facing = Math.cos(p.aim) >= 0 ? 1 : -1;

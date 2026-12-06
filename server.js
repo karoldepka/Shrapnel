@@ -83,8 +83,28 @@ let nextGemId = 1;
 let gemRefillAt = 0;
 const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]];
 
-// Buried crystal: inside rock, but close enough to a surface to be dug out.
+// About a third of the crystals lie loose on a floor (a surface or a cave floor), the rest are buried.
 function placeGem() {
+  if (Math.random() < 0.35 && placeSurfaceGem()) return;
+  placeBuriedGem();
+}
+
+function placeSurfaceGem() {
+  for (let tries = 0; tries < 200; tries++) {
+    const x = rand(120, C.MAP_W - 120);
+    let y = rand(60, C.WATER_Y - 60);
+    if (terrain.solid(x, y)) continue;
+    while (y < C.WATER_Y - 12 && !terrain.solid(x, y + 4)) y += 2; // drop onto whatever floor is below
+    if (y >= C.WATER_Y - 12) continue;
+    if (terrain.solid(x, y - 8)) continue;
+    gems.push({ id: nextGemId++, x, y, vx: 0, vy: 0, v: Math.random() < 0.15 ? 3 : 1, embedded: false, age: 1 });
+    return true;
+  }
+  return false;
+}
+
+// Buried crystal: inside rock, but close enough to a surface to be dug out.
+function placeBuriedGem() {
   for (let tries = 0; tries < 300; tries++) {
     const x = rand(150, C.MAP_W - 150), y = rand(110, C.WATER_Y - 30);
     if (!terrain.solid(x, y)) continue;
@@ -386,7 +406,7 @@ function updateLasers(dt) {
 const DIG_RADIUS = 10;
 function updateDigging(dt) {
   for (const p of players.values()) {
-    if (!p.alive || !p.digOn) continue;
+    if (!p.bot || !p.alive || !p.digOn) continue; // humans dig client-side and send 'dg'
     p.digT = (p.digT || 0) + dt;
     if (p.digT < 0.07) continue;
     p.digT = 0;
@@ -612,6 +632,14 @@ wss.on('connection', (ws) => {
       case 'fire': handleFire(p, msg); break;
       case 'drown': drown(p); break;
       case 'dig': p.digOn = !!msg.on && p.alive; break;
+      case 'dg': { // a human's dig bite, carved locally first so their character can move straight in
+        const x = +msg.x, y = +msg.y, t = now();
+        if (!p.alive || !Number.isFinite(x) || !Number.isFinite(y)) break;
+        if (Math.hypot(x - p.x, y - p.y) > C.PLAYER_R + 3 + 30 || t - (p.lastDg || 0) < 45) break;
+        p.lastDg = t;
+        if (terrain.circleHit(x, y, DIG_RADIUS)) carveOnly(x, y, DIG_RADIUS, 3);
+        break;
+      }
       case 'laser':
         if (!msg.on) p.laserOn = false;
         else if (p.alive && p.laserEnergy > 0.1) p.laserOn = true;

@@ -32,6 +32,18 @@
     #status { min-height: 18px; margin-top: 10px; font-size: 13px; color: #ff8a80; text-align: center; }
     .controls { margin-top: 18px; display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 13px; color: #c9c0dd; }
     .controls b { color: #ffd59a; font-weight: 600; white-space: nowrap; }
+    .link { display: inline-block; margin-top: 12px; font-size: 13px; color: #ffb347; cursor: pointer; text-decoration: underline; }
+    #keycfg { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(6, 5, 16, 0.7); z-index: 10; }
+    #keycfg.hidden { display: none; }
+    #keycfg .panel { width: min(520px, 94vw); max-height: 92vh; overflow-y: auto; padding: 22px 24px 18px; }
+    #keycfg h2 { margin: 0 0 4px; font-size: 22px; color: #ffb347; letter-spacing: 2px; }
+    .krow { display: grid; grid-template-columns: 1fr 110px 110px; gap: 8px; align-items: center; padding: 3px 0; font-size: 14px; color: #ddd4ee; }
+    .kbtn { margin: 0; padding: 5px 6px; font-size: 13px; font-weight: 700; letter-spacing: 0; border-radius: 6px; background: #2a2645; color: #ffd59a; border: 1px solid #3c3658; }
+    .kbtn:hover { filter: none; background: #37325a; }
+    .kbtn.wait { background: #ffb347; color: #2a1406; }
+    .kfoot { display: flex; gap: 10px; margin-top: 14px; }
+    .kfoot button { margin: 0; font-size: 15px; padding: 9px; }
+    .kfoot .alt { background: #2a2645; color: #ddd4ee; }
   </style>
 </head>
 <body>
@@ -62,10 +74,20 @@
         <b>A / D</b><span>Walk · swing on rope</span>
         <b>W / S</b><span>Climb / descend rope (W jumps on ground)</span>
         <b>Space</b><span>Jump · let go of rope</span>
-        <b>F / Middle click</b><span>Dig toward the cursor</span>
+        <b>X / Middle click</b><span>Dig toward the cursor</span>
         <b>1–6 / Wheel</b><span>Switch weapon</span>
         <b>B / N</b><span>Add / remove a bot</span>
+        <b>K / Esc</b><span>Rebind keys</span>
       </div>
+      <a id="keyopen" class="link">Configure keys…</a>
+    </div>
+  </div>
+  <div id="keycfg" class="hidden">
+    <div class="panel">
+      <h2>KEYS</h2>
+      <p class="sub">Click a slot, then press a key. Backspace clears it, Esc cancels. Changes apply instantly and are saved in this browser.</p>
+      <div id="keyrows"></div>
+      <div class="kfoot"><button id="keyreset" class="alt">Reset to defaults</button><button id="keyclose">Done</button></div>
     </div>
   </div>
   <script src="shared.js"></script>
