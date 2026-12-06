@@ -61,7 +61,7 @@ Open http://localhost:3000. Other players on your network join with the `network
 Around the map:
 
 - **Explosive barrels**: shoot them, blow them up or set them on fire and they explode and spill burning fuel. Barrels near a blast go off too, so they chain.
-- **Power-ups** (15 s or so): **Overdrive** doubles your damage, **Haste** makes you run, fly and climb faster, and **Ghost** makes you nearly invisible (no name tag; bots only notice you up close). Everyone sees who picked one up.
+- **Power-ups** (15 s or so): **Overdrive** doubles your damage, **Haste** makes you run, fly and climb faster, and **Ghost** makes you nearly invisible (no name tag; bots only notice you up close). Everyone sees who picked one up. Picking one up shows what it does, and so does the timer bar under the minimap. Walk close to any pickup or map object (barrel, sentry, jump pad, portal, boulder) and a label says what it does; the weapon panel explains the selected weapon; the help panel (H) and the join screen list all pickups.
 - **Wind** changes every round and pushes everything thrown or lobbed. The arrow under the minimap shows it; bots aim with it.
 - When a round is won, the last blasts hang in the air in slow motion.
 

@@ -66,7 +66,34 @@
   const powerups = new Map(), barrels = new Map(), sentries = new Map(), rollers = new Map();
   let leaderId = 0; // wears the crown
   let windNow = 0, slowMo = 0;
-  const POWER_INFO = { od: { name: 'OVERDRIVE', col: '#ff4a4a', rgb: '255,74,74' }, ha: { name: 'HASTE', col: '#ffd24a', rgb: '255,210,74' }, gh: { name: 'GHOST', col: '#bfe8ff', rgb: '191,232,255' } };
+  const POWER_INFO = {
+    od: { name: 'OVERDRIVE', col: '#ff4a4a', rgb: '255,74,74', desc: 'Your weapons do double damage' },
+    ha: { name: 'HASTE', col: '#ffd24a', rgb: '255,210,74', desc: 'Run, jetpack and climb 1.5× faster' },
+    gh: { name: 'GHOST', col: '#bfe8ff', rgb: '191,232,255', desc: 'Nearly invisible: no name tag, bots only see you up close' },
+  };
+  // one-line explanations: the selected weapon (HUD) and things in the world (shown when you're close)
+  const WEAPON_TIPS = {
+    bazooka: 'Rocket that explodes on contact. Hold to charge.', grenade: 'Bounces, goes off after 2.6 s. Hold to charge.',
+    shotgun: '6 pellets, short range. Hold to keep firing.', cluster: 'Bursts into 6 bomblets when its fuse runs out.',
+    missile: 'Steers toward your mouse cursor.', laser: 'Beam while held. Burns through rock. Energy bar.',
+    mg: 'Fast bullets. Overheats if you hold it too long.', flame: 'Stream of fire that sets people burning.',
+    sniper: 'Fast heavy slug. Headshots do more damage.', rockets: 'Salvo of little rockets. Overheats.',
+    molotov: 'Bottle that bursts into burning puddles.', mine: 'Lands, arms, and goes off when an enemy comes near.',
+    sticky: 'Sticks to ground or people, then blows up.', rail: 'Instant slug through rock and everyone in line.',
+    airstrike: 'Bombs drop from the sky onto your cursor.', drill: 'Tunnels through the ground, then explodes.',
+    boomerang: 'Curves back to you, hitting each enemy once.', vortex: 'Opens a vortex that pulls people in, then implodes.',
+    tesla: 'Lightning to the nearest enemy, jumping on to more.', teleport: 'Jump to the cursor (free space nearby).',
+    dynamite: 'Long fuse, huge blast. Run!', mudball: 'Splats a ball of dirt: walls, bridges, burying people.',
+    ricochet: 'Bolt that bounces off walls up to 5 times.', hopper: 'Hops along the ground, popping at every bounce.',
+    caltrops: 'Spikes that hurt whoever steps on them.', bubble: '4 s bubble: swallows shots, cuts other damage 80%.',
+    deflector: 'Hold: shield toward the mouse sends shots back.',
+  };
+  const THING_TIPS = {
+    armor: ['ARMOR', '+50 armor: soaks 60% of damage', '#7fb0ff'], crate: ['HEALTH', '+40 HP', '#7dff8a'],
+    barrel: ['EXPLOSIVE BARREL', 'Blows up when shot or burned', '#ff7a5a'], sentry: ['SENTRY', 'Shoots anyone in sight. Shoot it down!', '#ff8a7a'],
+    pad: ['JUMP PAD', 'Step on it to fly up', '#7dffb0'], portal: ['PORTAL', 'Takes you to the ring of the same colour', '#d9b8ff'],
+    roller: ['BOULDER', 'Rolls downhill and crushes. Shove or blast it', '#d8c3a5'],
+  };
   const flags = [];
   const teamScore = [0, 0];
   const TEAM_COLORS = ['#e8453c', '#3d8bfd'], TEAM_NAMES = ['Red', 'Blue'];
@@ -988,7 +1015,7 @@
     while (feed.length > 6) feed.shift();
   }
 
-  function showAnnounce(text, color, t) { announce = { text, color, t, max: t }; }
+  function showAnnounce(text, color, t, sub) { announce = { text, color, t, max: t, sub }; }
   function flagFx(m) {
     const who = m.id ? nameOf(m.id) : null, fc = TEAM_COLORS[m.team], fname = TEAM_NAMES[m.team] + ' flag';
     const mineTeam = me.team === m.team;
@@ -2214,6 +2241,30 @@
       }
     });
   }
+  // Name + what it does for the nearest pickup / map object within reach of you
+  function drawNearbyTip() {
+    let best = null, bd = 95;
+    const consider = (x, y, tip) => { const d = Math.hypot(x - me.x, y - me.y); if (d < bd && tip) { bd = d; best = [x, y, tip]; } };
+    for (const a of powerups.values()) { const P = POWER_INFO[a.kind]; if (P) consider(a.x, a.y, [P.name, P.desc, P.col]); }
+    for (const a of armors.values()) consider(a.x, a.y, THING_TIPS.armor);
+    for (const c of crates.values()) if (c.landed) consider(c.x, c.y, THING_TIPS.crate);
+    for (const b of barrels.values()) consider(b.x, b.y, THING_TIPS.barrel);
+    for (const s of sentries.values()) consider(s.x, s.y - 6, THING_TIPS.sentry);
+    for (const b of rollers.values()) consider(b.x, b.y, THING_TIPS.roller);
+    for (const p of terrain.pads) consider(p.x, p.y, THING_TIPS.pad);
+    for (const p of terrain.portals) { consider(p.ax, p.ay, THING_TIPS.portal); consider(p.bx, p.by, THING_TIPS.portal); }
+    if (!best) return;
+    const [x, y, [title, desc, col]] = best, a = Math.min(1, (95 - bd) / 30);
+    ctx.save();
+    ctx.globalAlpha = a;
+    ctx.textAlign = 'center';
+    ctx.font = '7px system-ui, sans-serif';
+    const w = Math.max(ctx.measureText(desc).width, 40) + 10, ty = y - 34;
+    ctx.fillStyle = 'rgba(12,10,26,0.72)'; roundRect(x - w / 2, ty - 10, w, 21, 4); ctx.fill();
+    ctx.font = 'bold 7px system-ui, sans-serif'; ctx.fillStyle = col; ctx.fillText(title, x, ty - 1);
+    ctx.font = '7px system-ui, sans-serif'; ctx.fillStyle = '#e8e0f4'; ctx.fillText(desc, x, ty + 8);
+    ctx.restore();
+  }
   function drawRoller(b) {
     b.x += (b.tx - b.x) * 0.45; b.y += (b.ty - b.y) * 0.45;
     if (Math.hypot(b.tx - b.x, b.ty - b.y) > 60) { b.x = b.tx; b.y = b.ty; }
@@ -2293,7 +2344,7 @@
   function announcePower(kind) {
     const P = POWER_INFO[kind];
     if (!P) return;
-    showAnnounce(P.name + '!', P.col, 1.6);
+    showAnnounce(P.name + '!', P.col, 2.6, P.desc);
   }
   function drawArmor(a) {
     const bob = Math.sin(time * 3 + a.id) * 1.5;
@@ -2652,6 +2703,7 @@
       if (me.pw === 'gh') ctx.globalAlpha = 0.45;
       drawNinja(me.x, me.y, me.color, me.aim, me.facing, me.weapon, me.charging ? me.charge : 0, me.walkPhase, me.vx);
       if (myId === leaderId) drawCrown(me.x, me.y);
+      drawNearbyTip();
       ctx.globalAlpha = 1;
       if (weaponToast > 0) {
         ctx.globalAlpha = Math.min(1, weaponToast * 2);
@@ -2732,7 +2784,19 @@
     ctx.fillStyle = 'rgba(12,10,26,0.7)';
     roundRect(px, py, 170 + 10 * (SW + 3) + 6, panelH, 10); ctx.fill();
     ctx.fillStyle = '#ffd59a'; ctx.font = 'bold 11px system-ui, sans-serif'; ctx.textAlign = 'left';
-    if (panelH > 80) ctx.fillText(WEAPONS[me.weapon].name, px + 12, py + 78);
+    if (panelH > 80) {
+      ctx.fillText(WEAPONS[me.weapon].name, px + 12, py + 78);
+      const tip = WEAPON_TIPS[WEAPONS[me.weapon].key];
+      if (tip) { // wrapped into the space left of the grid
+        ctx.save(); ctx.font = '9px system-ui, sans-serif'; ctx.fillStyle = '#9a92b0';
+        let line = '', ly = py + 91;
+        for (const word of tip.split(' ')) {
+          if (line && ctx.measureText(line + ' ' + word).width > 150) { ctx.fillText(line, px + 12, ly); ly += 11; line = word; } else line = line ? line + ' ' + word : word;
+        }
+        if (line) ctx.fillText(line, px + 12, ly);
+        ctx.restore();
+      }
+    }
     ctx.font = 'bold 13px system-ui, sans-serif'; ctx.textAlign = 'left';
     ctx.fillStyle = me.color; ctx.fillText(me.name, px + 12, py + 20);
     const hpw = 130, hp = me.alive ? me.hp : 0;
@@ -2793,9 +2857,11 @@
     }
     if (me.alive && me.pw && POWER_INFO[me.pw]) { // active power-up with its timer
       const P = POWER_INFO[me.pw], py0 = windNow ? 162 : 136;
-      ctx.fillStyle = 'rgba(12,10,26,0.7)'; roundRect(12, py0, 228, 22, 8); ctx.fill();
+      ctx.fillStyle = 'rgba(12,10,26,0.7)'; roundRect(12, py0, 228, 34, 8); ctx.fill();
       ctx.fillStyle = P.col; ctx.font = 'bold 12px system-ui, sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText(`${P.name}  ${Math.ceil(me.pt || 0)}s`, 126, py0 + 15);
+      ctx.fillText(`${P.name}  ${Math.ceil(me.pt || 0)}s`, 126, py0 + 14);
+      ctx.fillStyle = '#c9c0dd'; ctx.font = '9px system-ui, sans-serif';
+      ctx.fillText(P.desc, 126, py0 + 27);
     }
 
     // scoreboard (top-right)
@@ -2949,6 +3015,11 @@
       ctx.textAlign = 'center'; ctx.font = '900 34px system-ui, sans-serif';
       ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(a.text, 2, 2);
       ctx.fillStyle = a.color; ctx.fillText(a.text, 0, 0);
+      if (a.sub) {
+        ctx.font = '600 15px system-ui, sans-serif';
+        ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(a.sub, 1, 25);
+        ctx.fillStyle = '#f4ecdf'; ctx.fillText(a.sub, 0, 24);
+      }
       ctx.restore(); ctx.globalAlpha = 1;
     }
     // respawn notice
@@ -2972,6 +3043,14 @@
       roundRect(hx, hy, hw, hh, 8); ctx.fill();
       ctx.font = '11px system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#c9c0dd';
       lines.forEach((l, i) => ctx.fillText(l, hx + 10, hy + 20 + i * 16));
+      // pickups legend in a second box to the left (walk close to things in game for the details)
+      const legend = [['Pickups & things', '#ffb347'], ['2× Overdrive: double damage', POWER_INFO.od.col], ['» Haste: move 1.5× faster', POWER_INFO.ha.col], ['◌ Ghost: nearly invisible', POWER_INFO.gh.col],
+        ['Armor: +50 armor', THING_TIPS.armor[2]], ['Crate: +40 HP', THING_TIPS.crate[2]], ['Jump pad · portal rings', THING_TIPS.portal[2]], ['Barrel: explodes · sentry: shoots', THING_TIPS.barrel[2]], ['Walk close to anything for info', '#9a92b0']];
+      const lw = 190, lh = legend.length * 16 + 14, lx = hx - lw - 8, ly = H - lh - 16;
+      if (lx > 16 + 170 + 10 * 47 + 14) { // only if it doesn't run into the weapon panel
+        ctx.fillStyle = 'rgba(12,10,26,0.6)'; roundRect(lx, ly, lw, lh, 8); ctx.fill();
+        legend.forEach(([t, c], i) => { ctx.fillStyle = c; ctx.font = i === 0 ? 'bold 11px system-ui, sans-serif' : '11px system-ui, sans-serif'; ctx.fillText(t, lx + 10, ly + 20 + i * 16); });
+      }
       ctx.globalAlpha = 1;
     }
   }
