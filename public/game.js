@@ -219,6 +219,7 @@
   };
   const remotes = new Map();
   const projs = new Map();
+  let fires = []; // molotov puddles from the server: [x, y, remaining 0..1]
   const crates = new Map();
   const particles = [];
   const feed = [];
@@ -372,6 +373,7 @@
       else noise(v * 0.12, 0.03, 'highpass', 2500, 1800);
     },
     launch(x, y) { const v = volAt(x, y); noise(v * 0.5, 0.6, 'bandpass', 500, 2600, 1.2); thump(v * 0.3, 90, 40, 0.2); },
+    shatter(x, y) { const v = volAt(x, y); noise(v * 0.4, 0.09, 'highpass', 6000, 3500); bell(v * 0.05, 2600, 0.12, 0, METAL); bell(v * 0.04, 3700, 0.1, 0.02, METAL); noise(v * 0.5, 0.5, 'lowpass', 300, 1800, 0.8, 0.03); },
     throw(x, y) { noise(volAt(x, y) * 0.3, 0.18, 'bandpass', 900, 380, 1.5); },
     rope(x, y) { noise(volAt(x, y) * 0.28, 0.14, 'bandpass', 1400, 4200, 2); },
     snap(x, y) { const v = volAt(x, y); noise(v * 0.35, 0.05, 'highpass', 4000, 2500); noise(v * 0.2, 0.25, 'bandpass', 2200, 600, 3, 0.01); },
@@ -844,7 +846,7 @@
       case 'map':
         buildTerrain(m.seed, m.style | 0, [], m.opts);
         applyMatchInfo(m);
-        projs.clear(); crates.clear(); gems.clear(); particles.length = 0;
+        projs.clear(); crates.clear(); gems.clear(); particles.length = 0; fires = [];
         winBanner = null;
         feed.push({ parts: [['New round · ' + (STYLES[m.style | 0] || STYLES[0]).name, '#ffd59a']], t: 6 });
         break;
@@ -945,6 +947,7 @@
   function onSnap(m) {
     const nowT = performance.now();
     if (m.mv && terrain) terrain.syncMovers(m.mv);
+    fires = m.fi || [];
     const seen = new Set();
     for (const p of m.p) {
       if (p.id === myId) {
@@ -1030,6 +1033,11 @@
         particles.push({ type: 'smoke', x: m.x, y: m.y, vx: Math.cos(m.a) * 40, vy: -8, life: 0.9, max: 0.9, size: 4, grav: 0, color: '220,220,220' });
         break;
       }
+      case 'molotov':
+        sfx.shatter(m.x, m.y);
+        for (let i = 0; i < 10; i++) particles.push({ type: 'spark', x: m.x, y: m.y, vx: rand(-140, 140), vy: rand(-180, 20), life: 0.45, max: 0.45, size: 1.4, grav: 0.8, color: '#bfe6a8' });
+        for (let i = 0; i < 14; i++) { const life = rand(0.3, 0.6); particles.push({ type: 'flame', x: m.x + rand(-6, 6), y: m.y + rand(-4, 2), vx: rand(-90, 90), vy: rand(-120, -20), life, max: life, size: 2, grav: 0 }); }
+        break;
       case 'clank':
         sfx.clank(m.x, m.y);
         for (let i = 0; i < 6; i++) particles.push({ type: 'spark', x: m.x + rand(-26, 26), y: m.y + rand(-4, 4), vx: rand(-90, 90), vy: rand(-110, 10), life: 0.3, max: 0.3, size: 1.5, grav: 0.6, color: '#ffe2a0' });
@@ -1212,6 +1220,14 @@
       if (r.flaming) emit(r.x, r.y, r.aim, r.vx || 0, r.vy || 0);
       if (r.burning) burn(r.x, r.y);
     }
+    // molotov puddles: licking flames + the same roar, by the nearest one
+    for (const f of fires) {
+      const v = volAt(f[0], f[1]);
+      if (v > 0.06) { flamers++; loud = Math.max(loud, v * 0.7); }
+      const k = 0.4 + f[2] * 0.6;
+      if (Math.random() < dt * 22 * k) { const life = rand(0.25, 0.5) * k; particles.push({ type: 'flame', small: Math.random() < 0.5, x: f[0] + rand(-4, 4), y: f[1] - 1, vx: rand(-12, 12), vy: rand(-70, -30), life, max: life, size: 2, grav: 0 }); }
+      if (Math.random() < dt * 2.5) particles.push({ type: 'smoke', x: f[0], y: f[1] - 10, vx: rand(-10, 10), vy: -30, life: 1, max: 1, size: 3, grav: 0, color: '70,62,58' });
+    }
     if (flamers > lastFlamers) sfx.ignite(me.x, me.y, loud);
     lastFlamers = flamers;
     if (flameGain) flameGain.gain.setTargetAtTime(flamers ? 0.5 * loud : 0, actx.currentTime, 0.05);
@@ -1340,7 +1356,7 @@
     ['next', 'Next weapon', ['KeyE']],
     ['w1', 'Bazooka', ['Digit1']], ['w2', 'Grenade', ['Digit2']], ['w3', 'Shotgun', ['Digit3']],
     ['w4', 'Cluster bomb', ['Digit4']], ['w5', 'Guided missile', ['Digit5']], ['w6', 'Laser', ['Digit6']], ['w7', 'Machine gun', ['Digit7']], ['w8', 'Flamethrower', ['Digit8']],
-    ['w9', 'Sniper rifle', ['Digit9']], ['w10', 'Rocket pod', ['Digit0']],
+    ['w9', 'Sniper rifle', ['Digit9']], ['w10', 'Rocket pod', ['Digit0']], ['w11', 'Molotov', ['Minus']],
     ['botAdd', 'Add a bot', ['KeyB']],
     ['botDel', 'Remove a bot', ['KeyN']],
     ['help', 'Show / hide help', ['KeyH']],
@@ -1677,6 +1693,13 @@
       ctx.fillStyle = '#4a5058'; ctx.fillRect(8, -0.8, 11, 1.4);
       ctx.fillStyle = '#1d2024'; ctx.fillRect(1, -4.2, 7, 2.2);
       ctx.fillStyle = '#7fe0ff'; ctx.fillRect(7.2, -3.8, 1, 1.4);
+    } else if (key === 'molotov') {
+      ctx.fillStyle = 'rgba(90,140,60,0.9)'; ctx.fillRect(4, -2.6, 7, 5.2); // bottle
+      ctx.fillRect(11, -1.2, 3, 2.4);
+      ctx.fillStyle = 'rgba(230,140,40,0.75)'; ctx.fillRect(4.6, -0.4, 5.8, 2.4); // fuel
+      ctx.fillStyle = '#e8dcc0'; ctx.fillRect(13.5, -1, 2, 2); // rag
+      ctx.fillStyle = Math.sin(time * 25) > 0 ? '#ffd24a' : '#ff7a2a';
+      ctx.beginPath(); ctx.arc(16, -1.2 - Math.random(), 1.6, 0, TAU); ctx.fill();
     } else if (key === 'rockets') {
       ctx.fillStyle = '#5d6b3a'; ctx.fillRect(-4, -3.5, 15, 7);
       ctx.fillStyle = '#2a2f1c';
@@ -1864,6 +1887,12 @@
       ctx.rotate(Math.atan2(p.tvy, p.tvx));
       ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(-60, -0.5, 60, 1);
       ctx.fillStyle = '#ffffff'; ctx.fillRect(-4, -1, 6, 2);
+    } else if (p.type === 'molotov') {
+      ctx.rotate(time * 14 + p.id);
+      ctx.fillStyle = 'rgba(90,140,60,0.95)'; ctx.fillRect(-3.5, -2.4, 6, 4.8); ctx.fillRect(2.5, -1.1, 2.5, 2.2);
+      ctx.fillStyle = 'rgba(230,140,40,0.8)'; ctx.fillRect(-3, -0.3, 5, 2.2);
+      ctx.fillStyle = Math.sin(time * 30) > 0 ? '#ffd24a' : '#ff6a2a';
+      ctx.beginPath(); ctx.arc(5.5, 0, 1.8, 0, TAU); ctx.fill();
     } else if (p.type === 'mini') {
       ctx.rotate(Math.atan2(p.tvy, p.tvx));
       ctx.fillStyle = '#d8d4c8'; ctx.fillRect(-3.5, -1.3, 6, 2.6);
@@ -2169,7 +2198,7 @@
       ctx.fillStyle = sel ? '#ffd59a' : '#9a92b0';
       ctx.font = '9px system-ui, sans-serif'; ctx.textAlign = 'center';
       ctx.fillText({ cluster: 'Cluster', missile: 'Missile', mg: 'MG', flame: 'Flamer', sniper: 'Sniper', rockets: 'Rockets' }[WEAPONS[i].key] || WEAPONS[i].name, bx + 24, by + 44);
-      ctx.textAlign = 'left'; ctx.fillText(String((i + 1) % 10), bx + 4, by + 11);
+      ctx.textAlign = 'left'; ctx.fillText(i === 10 ? '-' : String((i + 1) % 10), bx + 4, by + 11);
       if (WEAPONS[i].stream) { // fuel
         ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(bx + 4, by + 46, 40, 3);
         ctx.fillStyle = (me.fuel ?? 1) < 0.1 ? '#ff5b4a' : '#ff9a3c'; ctx.fillRect(bx + 4, by + 46, 40 * (me.fuel ?? 1), 3);

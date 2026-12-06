@@ -39,6 +39,9 @@
     { key: 'sniper', name: 'Sniper Rifle', charge: false, auto: true, speed: 4200, cooldown: 1.6, damage: 58, head: 1.6, radius: 4, range: 2400 },
     // rapid-fire little rockets with a small blast; a full salvo (`mag`) overheats the pod
     { key: 'rockets', name: 'Rocket Pod', charge: false, auto: true, speed: 760, spread: 0.07, cooldown: 0.15, radius: 15, damage: 13, mag: 10, cool: 0.38 },
+    // thrown bottle that shatters on impact into `blobs` burning puddles; standing in one hurts `fireDps`
+    // and sets you burning for `burn` s (also the thrower). Puddles burn for about `fireLife` s
+    { key: 'molotov', name: 'Molotov', charge: true, minSpeed: 200, maxSpeed: 720, cooldown: 1.6, radius: 7, damage: 8, blobs: 16, fireLife: 5, fireDps: 16, burn: 2 },
   ];
 
   // ---------- deterministic noise ----------
@@ -526,13 +529,17 @@
     for (let i = 0; i < this.movers.length; i++) {
       const m = this.movers[i];
       if (m.corr) { const c = m.corr * Math.min(1, dt * 6); m.a += c; m.corr -= c; } // client: ease toward the server
-      const na = m.a + m.dir * (TAU2 / m.per) * dt;
+      const step = (TAU2 / m.per) * dt, na = m.a + m.dir * step;
       const [nx, ny] = moverPos(m, na);
       if (this.moverBlocked(m, nx, ny) && !this.moverBlocked(m, m.x, m.y)) {
-        m.dir = -m.dir; m.vx = 0; m.vy = 0;
-        (bumped || (bumped = [])).push(i);
-        continue;
+        const [bx, by] = moverPos(m, m.a - m.dir * step);
+        if (!this.moverBlocked(m, bx, by)) { // wedged both ways: push on through instead of jittering
+          m.dir = -m.dir; m.vx = 0; m.vy = 0;
+          if (!(m.bumpT > 0)) { (bumped || (bumped = [])).push(i); m.bumpT = 0.5; }
+          continue;
+        }
       }
+      if (m.bumpT > 0) m.bumpT -= dt;
       m.a = ((na % TAU2) + TAU2) % TAU2;
       m.vx = dt > 0 ? (nx - m.x) / dt : 0; m.vy = dt > 0 ? (ny - m.y) / dt : 0;
       m.x = nx; m.y = ny;

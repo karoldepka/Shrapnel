@@ -121,6 +121,7 @@ function newMap() {
   carves = [];
   projectiles.length = 0;
   flames.length = 0;
+  fires.length = 0;
   crates.length = 0;
   gems.length = 0;
   armors.length = 0;
@@ -586,6 +587,7 @@ function handleFire(p, msg) {
   const base = { x: sx, y: sy, vx: dx * sp, vy: dy * sp, owner: p.id, weapon: w.key, radius: w.radius, damage: w.damage };
   if (w.key === 'bazooka') spawnProjectile(Object.assign(base, { type: 'rocket', grav: 1, contact: true }));
   else if (w.key === 'grenade') spawnProjectile(Object.assign(base, { type: 'grenade', grav: 1, bounce: 0.45, fuse: w.fuse }));
+  else if (w.key === 'molotov') spawnProjectile(Object.assign(base, { type: 'molotov', grav: 1, contact: true, armAt: 0.05 }));
   else if (w.key === 'cluster') spawnProjectile(Object.assign(base, { type: 'cluster', grav: 1, bounce: 0.4, fuse: w.fuse }));
   broadcast({ t: 'fx', k: w.key === 'bazooka' ? 'launch' : 'throw', x: sx, y: sy, a: ang });
 }
@@ -653,6 +655,57 @@ function updateLasers(dt) {
 // Server-side flame puffs (gameplay only; clients draw their own flame particles from the flamer's aim).
 const FLAME = WEAPONS.findIndex((w) => w.key === 'flame');
 const flames = [];
+// ---------------------------------------------------------------- molotov fire puddles
+const MOLOTOV = WEAPONS.findIndex((w) => w.key === 'molotov');
+const fires = [];
+function shatterMolotov(pr, victim) {
+  const w = WEAPONS[MOLOTOV];
+  pr.dead = true;
+  explode(pr.x, pr.y, w.radius, w.damage, pr.owner, 'molotov', 1);
+  broadcast({ t: 'fx', k: 'molotov', x: r1(pr.x), y: r1(pr.y) });
+  if (victim) { victim.burnT = Math.max(victim.burnT || 0, w.burn * 1.5); victim.burnBy = pr.owner; }
+  // splash: burning fuel flies out, mostly up and along the way the bottle was going
+  const sp0 = Math.hypot(pr.vx, pr.vy) || 1, ux = pr.vx / sp0;
+  for (let i = 0; i < w.blobs; i++) {
+    const a = -Math.PI / 2 + rand(-1.35, 1.35), sp = rand(70, 260);
+    fires.push({ x: pr.x - pr.vx * 0.006, y: pr.y - pr.vy * 0.006 - 2, vx: Math.cos(a) * sp + ux * 90, vy: Math.sin(a) * sp, age: 0, life: w.fireLife * rand(0.7, 1.15), owner: pr.owner, stuck: false });
+  }
+  if (fires.length > 400) fires.splice(0, fires.length - 400);
+}
+function updateFires(dt) {
+  if (!fires.length) return;
+  const w = WEAPONS[MOLOTOV];
+  const inFire = new Map(); // player -> owner of the fire they stand in
+  for (const f of fires) {
+    f.age += dt;
+    if (f.age >= f.life || f.y > C.WATER_Y || f.y > C.MAP_H + 40) { f.dead = true; continue; }
+    if (f.stuck && !terrain.solid(f.x, f.y + 3)) f.stuck = false; // ground blown away: fall again
+    if (!f.stuck) {
+      f.vy += C.GRAVITY * dt; f.vx *= 1 - 0.8 * dt;
+      for (let i = 0; i < 3; i++) {
+        const nx = f.x + (f.vx * dt) / 3, ny = f.y + (f.vy * dt) / 3;
+        if (terrain.solid(nx, ny)) {
+          if (!terrain.solid(nx, f.y)) { f.x = nx; f.vy = 0; f.stuck = true; break; } // landed
+          f.vx = 0; // hit a wall: slide down it
+          if (terrain.solid(f.x, ny)) { f.vy = 0; f.stuck = true; break; }
+          f.y = ny; continue;
+        }
+        f.x = nx; f.y = ny;
+      }
+    }
+    for (const v of players.values()) {
+      if (!v.alive || inFire.has(v)) continue;
+      if (Math.abs(v.x - f.x) < C.PLAYER_R + 6 && Math.abs(v.y - f.y) < C.PLAYER_R + 9) inFire.set(v, f.owner);
+    }
+  }
+  for (const [v, owner] of inFire) {
+    if (owner !== v.id) { const o = players.get(owner); if (o && mode === 'ctf' && !cfg.ff && o.team === v.team) continue; }
+    v.flameDmg = (v.flameDmg || 0) + w.fireDps * dt;
+    v.flameBy = owner; v.flameW = 'molotov';
+    v.burnT = Math.max(v.burnT || 0, w.burn); v.burnBy = owner;
+  }
+  for (let i = fires.length - 1; i >= 0; i--) if (fires[i].dead) fires.splice(i, 1);
+}
 
 function updateFlames(dt) {
   const w = WEAPONS[FLAME];
@@ -695,7 +748,7 @@ function updateFlames(dt) {
       if (Math.hypot(v.x - f.x, v.y - f.y) > reach) continue;
       f.hit.add(v.id);
       v.flameDmg = (v.flameDmg || 0) + w.damage;
-      v.flameBy = f.owner;
+      v.flameBy = f.owner; v.flameW = 'flame';
       v.burnT = w.burn; v.burnBy = f.owner;
     }
   }
@@ -713,7 +766,7 @@ function updateFlames(dt) {
     v.flameDmg -= d;
     const safe = now() - v.spawnedAt < 1500;
     if (!safe) broadcast({ t: 'fx', k: 'fdmg', id: v.id, d });
-    impact(v, 0, -6, safe ? 0 : d, v.flameBy || v.burnBy, 'flame');
+    impact(v, 0, -6, safe ? 0 : d, v.flameBy || v.burnBy, v.flameW || 'flame');
   }
 }
 
@@ -788,6 +841,7 @@ function updateRegen(dt) {
 
 function detonate(pr, victim) {
   if (pr.type === 'bullet' || pr.type === 'slug') { bulletHit(pr, victim); return; }
+  if (pr.type === 'molotov') { shatterMolotov(pr, victim); return; }
   pr.dead = true;
   explode(pr.x, pr.y, pr.radius, pr.damage, pr.owner, pr.weapon, pr.type === 'pellet' ? 1 : pr.type === 'mini' ? 6 : 0);
   if (pr.type === 'cluster') {
@@ -902,6 +956,7 @@ function snapshot() {
     fg: mode === 'ctf' ? flags.map((f) => [f.team, r1(f.x), r1(f.y), f.carrier, f.home ? 1 : 0, r1(f.hx), r1(f.hy)]) : null,
     ts: mode === 'ctf' ? teamScore : null,
     ar: armors.filter((a) => !a.taken).map((a) => [a.id, r1(a.x), r1(a.y)]),
+    fi: fires.length ? fires.map((f) => [r1(f.x), r1(f.y), Math.round((1 - f.age / f.life) * 100) / 100]) : undefined,
     mv: terrain.movers.length ? terrain.movers.map((m) => [Math.round(m.a * 1000) / 1000, m.dir]) : undefined,
   };
 }
@@ -1081,6 +1136,7 @@ setInterval(() => {
   bots.update(dt);
   updateLasers(dt);
   updateHeat(dt);
+  updateFires(dt);
   updateFlames(dt);
   updateDigging(dt);
   updateProjectiles(dt);

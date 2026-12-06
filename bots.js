@@ -25,6 +25,7 @@ const MISSILE = WEAPONS.findIndex((w) => w.key === 'missile');
 const FLAME = WEAPONS.findIndex((w) => w.key === 'flame');
 const SNIPER = WEAPONS.findIndex((w) => w.key === 'sniper');
 const ROCKETS = WEAPONS.findIndex((w) => w.key === 'rockets');
+const MOLOTOV = WEAPONS.findIndex((w) => w.key === 'molotov');
 const hot = (p, wi) => !!(p.locked && p.locked[wi]) || ((p.heat && p.heat[wi]) || 0) > 0.7;
 // Hard material (stone bricks, boulders, steel or a moving platform) on the straight line between two points
 // (only the first maxLen px are checked). Bots never try to dig through it.
@@ -39,7 +40,7 @@ const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
 
 // Mirror of the server's projectile motion. Returns where it explodes and how close that is to the target.
 function simShot(T, ox, oy, ang, speed, w, tgt, self) {
-  const contact = w.key === 'bazooka';
+  const contact = w.key === 'bazooka' || w.key === 'molotov';
   let x = ox + Math.cos(ang) * (R + 4), y = oy + Math.sin(ang) * (R + 4);
   if (T.solid(x, y)) return null;
   let vx = Math.cos(ang) * speed, vy = Math.sin(ang) * speed;
@@ -125,13 +126,14 @@ module.exports = function createBots(api) {
 
     // behind cover, bouncing grenades and cluster bombs get around corners; in the open the bazooka is quickest
     const order = !los ? (Math.random() < 0.5 ? [1, 3, 0] : [3, 1, 0]) : Math.random() < 0.7 ? [0, 1, 3] : [1, 0, 3];
+    if (dist > 110 && dist < 650 && Math.random() < 0.3) order.unshift(MOLOTOV); // a fire bomb now and then
     for (const wi of order) {
       if (!cdReady(p, wi)) continue;
       const w = WEAPONS[wi];
       const evalShot = (ang, pw) => {
         const r = simShot(T, b.x, b.y, ang, w.minSpeed + (w.maxSpeed - w.minSpeed) * pw, w, tgt, b);
         if (!r) return null;
-        if (Math.hypot(r.x - b.x, r.y - b.y) < w.radius * 1.6) return null; // would hurt itself
+        if (Math.hypot(r.x - b.x, r.y - b.y) < (wi === MOLOTOV ? 90 : w.radius * 1.6)) return null; // would hurt itself
         return r.d + pw * 3;
       };
       let best = null;
@@ -154,7 +156,7 @@ module.exports = function createBots(api) {
           if (s !== null && s < best.s) best = { s, ang, pw };
         }
       }
-      const ok = (wi === 0 ? w.radius * 0.7 : w.radius * 0.8) * D.accept + 3;
+      const ok = (wi === 0 ? w.radius * 0.7 : wi === MOLOTOV ? 26 : w.radius * 0.8) * D.accept + 3;
       if (best.s < ok) {
         return { w: wi, angle: best.ang + gauss() * D.aimErr, power: Math.max(0, Math.min(1, best.pw + gauss() * D.powErr)) };
       }

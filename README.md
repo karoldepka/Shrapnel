@@ -23,7 +23,7 @@ Open http://localhost:3000. Other players on your network join with the `network
 | Space | Jump, or let go of the rope (you keep your momentum) |
 | Left Shift / J (hold) | Jetpack: fly up and steer. Burns fuel (gauge next to your HP), refuels fast on the ground and slowly in the air. Works on the rope too |
 | X (or F) / middle mouse | Dig toward the cursor. You push forward into the hole as you dig. |
-| 1–9, 0, Q/E, mouse wheel | Switch weapon (0 = the 10th, the rocket pod) |
+| 1–9, 0, -, Q/E, mouse wheel | Switch weapon (0 = the 10th, the rocket pod; - = the molotov) |
 | B / N | Add / remove a bot |
 | H | Toggle the help box |
 | Esc / K | Open the menu: match and map settings, and key bindings. Click a key slot and press a key to rebind it, or pick a preset (WASD, ESDF, arrows). Bindings are saved in the browser. |
@@ -40,6 +40,7 @@ Open http://localhost:3000. Other players on your network join with the `network
 - **Machine gun**: fires about 12 rounds a second while you hold the button. Each bullet does 4 damage on a direct hit and chips the rock. A heat bar fills as you fire; if it overheats, the gun locks until it cools down.
 - **Sniper rifle**: a near-instant heavy slug (58 damage) with a laser sight. Hits above the shoulders are headshots (x1.6). Other players see your sight line faintly. The camera looks further ahead while it is selected.
 - **Rocket pod**: rapid little rockets with a small blast. A salvo of 10 overheats it.
+- **Molotov**: a thrown bottle (hold to throw further) that shatters on impact and splashes burning fuel. The puddles fall, stick to the ground and burn for about 5 s, hurting and igniting anyone who stands in them, including you. They fall again if the ground under them is blown away, and go out in water.
 
 Health crates parachute in now and then (+40 HP). Optional armor pickups (+50 armor, absorbs 60% of damage) and health regeneration are match settings. Falling in the water (or lava) kills you. If someone hit you shortly before, the kill counts for them. You respawn after 1 s.
 
