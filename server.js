@@ -53,6 +53,14 @@ const teamScore = [0, 0];
 const flags = [];
 const armors = [];
 let nextArmorId = 1;
+// power-ups: Overdrive (double damage), Haste (speed), Ghost (nearly invisible)
+const POWERS = { od: { name: 'Overdrive', dur: 12 }, ha: { name: 'Haste', dur: 15 }, gh: { name: 'Ghost', dur: 15 } };
+const POWER_KEYS = Object.keys(POWERS);
+const powers = [];
+let nextPowerId = 1;
+const barrels = [];
+let nextBarrelId = 1;
+let windBase = 0, wind = 0; // px/s² sideways push on thrown and launched things
 
 const mapOpts = () => ({ cover: cfg.cover, land: cfg.land, hard: cfg.hard, water: cfg.water, roof: cfg.roof, movers: cfg.movers, rocks: cfg.rocks });
 function settingsInfo() {
@@ -125,8 +133,13 @@ function newMap() {
   crates.length = 0;
   gems.length = 0;
   armors.length = 0;
+  powers.length = 0;
+  barrels.length = 0;
+  windBase = (Math.random() * 2 - 1) * (cfg.wind || 0) * 70;
   if (mode === 'harvest') for (let i = 0; i < cfg.gems; i++) placeGem(true);
   for (let i = 0; i < cfg.armor; i++) placeArmor();
+  for (let i = 0; i < cfg.powerups; i++) placePower();
+  for (let i = 0; i < cfg.barrels; i++) placeBarrel();
   setupFlags();
   console.log(`[map] ${S.STYLES[style].name}, seed ${seed}, mode ${mode}`);
 }
@@ -250,6 +263,65 @@ function updateArmor() {
       broadcast({ t: 'fx', k: 'armor', x: a.x, y: a.y, id: p.id });
       break;
     }
+  }
+}
+
+// ---------------------------------------------------------------- power-ups
+function placePower() {
+  for (let tries = 0; tries < 200; tries++) {
+    const x = rand(150, C.MAP_W - 150), y = terrain.surfaceBelow(x, cfg.roof ? 30 : 60);
+    if (y === null || terrain.solid(x, y - 16)) continue;
+    powers.push({ id: nextPowerId++, x, y: y - 10, kind: POWER_KEYS[(Math.random() * POWER_KEYS.length) | 0], taken: 0 });
+    return;
+  }
+}
+function updatePowers() {
+  const t = now();
+  for (const p of players.values()) if (p.pw && (t > p.pwUntil || !p.alive)) p.pw = null;
+  for (const a of powers) {
+    if (a.taken) { if (t > a.taken) { a.taken = 0; a.kind = POWER_KEYS[(Math.random() * POWER_KEYS.length) | 0]; } continue; }
+    if (!terrain.solid(a.x, a.y + 11)) a.y += 2;
+    if (a.y > C.WATER_Y) { a.taken = t + 25000; a.y = (terrain.surfaceBelow(a.x, 60) || 400) - 10; continue; }
+    for (const p of players.values()) {
+      if (!p.alive || Math.hypot(p.x - a.x, p.y - a.y) > 18) continue;
+      p.pw = a.kind; p.pwUntil = t + POWERS[a.kind].dur * 1000;
+      a.taken = t + 25000;
+      broadcast({ t: 'fx', k: 'power', x: a.x, y: a.y, id: p.id, kind: a.kind });
+      break;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- explosive barrels
+function placeBarrel() {
+  for (let tries = 0; tries < 200; tries++) {
+    const x = rand(120, C.MAP_W - 120), y = terrain.surfaceBelow(x, cfg.roof ? 30 : 60);
+    if (y === null || terrain.solid(x, y - 20) || barrels.some((b) => Math.abs(b.x - x) < 40 && Math.abs(b.y - y) < 40)) continue;
+    barrels.push({ id: nextBarrelId++, x, y: y - 9, vy: 0, boomAt: 0, by: 0 });
+    return;
+  }
+}
+const barrelAt = (x, y, r) => barrels.find((b) => !b.boomAt && Math.abs(b.x - x) < 7 + r && Math.abs(b.y - y) < 9 + r);
+function igniteBarrel(b, by, delay) { if (!b.boomAt) { b.boomAt = now() + delay; b.by = by; broadcast({ t: 'fx', k: 'fuse', x: Math.round(b.x), y: Math.round(b.y) }); } }
+function updateBarrels(dt) {
+  const t = now();
+  for (const b of barrels) {
+    if (b.boomAt && t >= b.boomAt) { b.dead = true; continue; }
+    if (!terrain.solid(b.x, b.y + 10) && !terrain.solid(b.x - 5, b.y + 10) && !terrain.solid(b.x + 5, b.y + 10)) {
+      b.vy = Math.min(600, b.vy + C.GRAVITY * dt); b.y += b.vy * dt;
+      if (terrain.solid(b.x, b.y + 10)) { while (terrain.solid(b.x, b.y + 9)) b.y -= 1; b.vy = 0; }
+    } else b.vy = 0;
+    if (b.y > C.WATER_Y + 4) { b.dead = true; b.quiet = true; broadcast({ t: 'fx', k: 'splash', x: b.x, y: C.WATER_Y }); }
+  }
+  for (let i = barrels.length - 1; i >= 0; i--) {
+    const b = barrels[i];
+    if (!b.dead) continue;
+    barrels.splice(i, 1);
+    if (!b.quiet) {
+      explode(b.x, b.y, 44, 62, b.by, 'barrel', 0);
+      for (let k = 0; k < 7; k++) { const a = -Math.PI / 2 + rand(-1.2, 1.2), sp = rand(80, 240); fires.push({ x: b.x, y: b.y - 6, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, age: 0, life: rand(3, 5), owner: b.by, stuck: false }); }
+    }
+    setTimeout(() => { if (barrels.length < cfg.barrels) placeBarrel(); }, 30000);
   }
 }
 
@@ -440,6 +512,7 @@ function hurt(p, amount, attackerId, weapon) {
   if (now() - p.spawnedAt < 1500) return 0;
   const att = attackerId ? players.get(attackerId) : null;
   if (mode === 'ctf' && !cfg.ff && att && att !== p && att.team === p.team) return 0;
+  if (att && att !== p && att.pw === 'od') amount *= 2; // Overdrive
   if (mode === 'harvest' && cfg.shield && p.gems > 0) amount *= 1 - Math.min(0.6, (p.gems * cfg.shield) / 100);
   if (p.armor > 0) { const soak = Math.min(p.armor, amount * 0.6); p.armor -= soak; amount -= soak; }
   p.hp -= amount;
@@ -497,6 +570,7 @@ function explode(x, y, radius, damage, ownerId, weapon, kind) {
     const d = Math.hypot(g.x - x, g.y - y);
     if (d < reach && d > 0.5) { const f = (1 - d / reach) * (150 + radius * 8); g.vx += ((g.x - x) / d) * f; g.vy += ((g.y - y) / d) * f - 60; }
   }
+  for (const b of barrels) if (!b.boomAt && Math.hypot(b.x - x, b.y - y) < radius + 12) igniteBarrel(b, ownerId, 130 + Math.random() * 90); // chain reaction
   const hits = [];
   const owner = players.get(ownerId);
   for (const p of players.values()) {
@@ -660,7 +734,8 @@ function fireRail(p, w, sx, sy, dx, dy) {
     ex = x; ey = y;
     if (y > C.WATER_Y || x < -20 || x > C.MAP_W + 20 || y < -200) break;
     if (terrain.matAt(x, y) === 2 && terrain.solid(x, y)) break; // steel stops it
-    if (terrain.solid(x, y) && t - lastHole >= 9 && holes.length < 60) { lastHole = t; holes.push([Math.round(x), Math.round(y)]); }
+    if (barrels.length) { const bb = barrelAt(x, y, 2); if (bb) igniteBarrel(bb, p.id, 40); }
+    if (terrain.solid(x, y)) { if (!holes.length) mult *= 0.6; if (t - lastHole >= 9 && holes.length < 60) { lastHole = t; holes.push([Math.round(x), Math.round(y)]); } } // through rock it loses punch
     for (const q of players.values()) {
       if (q === p || !q.alive || hitIds.has(q.id)) continue;
       if (Math.hypot(q.x - x, q.y - y) > C.PLAYER_R + 3) continue;
@@ -826,6 +901,7 @@ function updateFires(dt) {
         f.x = nx; f.y = ny;
       }
     }
+    if (f.stuck && barrels.length) { const bb = barrelAt(f.x, f.y, 6); if (bb) igniteBarrel(bb, f.owner, 900); }
     for (const v of players.values()) {
       if (!v.alive || inFire.has(v)) continue;
       if (Math.abs(v.x - f.x) < C.PLAYER_R + 6 && Math.abs(v.y - f.y) < C.PLAYER_R + 9) inFire.set(v, f.owner);
@@ -875,6 +951,7 @@ function updateFlames(dt) {
         f.x = nx; f.y = ny;
       }
     }
+    if (barrels.length) { const bb = barrelAt(f.x, f.y, 4); if (bb) igniteBarrel(bb, f.owner, 700); }
     const reach = C.PLAYER_R + 5 + f.age * 22; // puffs grow as they travel
     for (const v of players.values()) {
       if (!v.alive || v.id === f.owner || f.hit.has(v.id)) continue;
@@ -1031,11 +1108,19 @@ function updateProjectiles(dt) {
     if (pr.type === 'boomerang') steerBoomerang(pr, dt);
     if (pr.dead) continue;
     pr.vy += C.GRAVITY * pr.grav * dt;
+    if (pr.grav >= 0.9) pr.vx += wind * dt; // wind pushes everything thrown or lobbed
     const dist = Math.hypot(pr.vx, pr.vy) * dt;
     const steps = Math.max(1, Math.ceil(dist / 2));
     const sx = (pr.vx * dt) / steps, sy = (pr.vy * dt) / steps;
     for (let i = 0; i < steps; i++) {
       const nx = pr.x + sx, ny = pr.y + sy;
+      if (barrels.length && pr.type !== 'spike' && pr.age > 0.05) { // shooting a barrel sets it off
+        const bb = barrelAt(nx, ny, 1);
+        if (bb) {
+          igniteBarrel(bb, pr.owner, 60);
+          if (pr.contact || pr.type === 'ricochet') { pr.x = nx; pr.y = ny; detonate(pr); break; }
+        }
+      }
       if (pr.stickPlayers && pr.age > 0.12) {
         for (const q of players.values()) {
           if (!q.alive || (q.id === pr.owner && pr.age < 0.4)) continue;
@@ -1219,7 +1304,7 @@ function snapshot() {
       id: p.id, n: p.name, c: p.color, al: p.alive ? 1 : 0, hp: Math.max(0, Math.round(p.hp)),
       x: r1(p.x), y: r1(p.y), vx: r1(p.vx), vy: r1(p.vy), a: r1(p.aim * 100) / 100, w: p.weapon,
       ch: Math.round(p.charge * 100) / 100, f: p.facing, r: p.alive ? p.rope : null, k: p.kills, d: p.deaths, b: p.bot ? 1 : 0, gm: p.gems, lz: p.alive ? p.beam : null, ht: heatInfo(p), fl: p.alive && p.flameOn ? 1 : 0, jt: p.alive && p.jet ? 1 : 0, fu: Math.round((p.fuel ?? 1) * 100) / 100, bn: p.alive && p.burnT > 0 ? 1 : 0, le: Math.round((p.laserEnergy ?? 1) * 100) / 100,
-      tm: p.team, am: Math.round(p.armor || 0), st: p.streak || 0, cp: p.caps || 0,
+      tm: p.team, am: Math.round(p.armor || 0), st: p.streak || 0, cp: p.caps || 0, pw: p.alive && p.pw ? p.pw : 0, pt: p.pw ? Math.max(0, Math.round((p.pwUntil - now()) / 100) / 10) : 0,
     });
   }
   return {
@@ -1231,6 +1316,9 @@ function snapshot() {
     fg: mode === 'ctf' ? flags.map((f) => [f.team, r1(f.x), r1(f.y), f.carrier, f.home ? 1 : 0, r1(f.hx), r1(f.hy)]) : null,
     ts: mode === 'ctf' ? teamScore : null,
     ar: armors.filter((a) => !a.taken).map((a) => [a.id, r1(a.x), r1(a.y)]),
+    pu: powers.filter((a) => !a.taken).map((a) => [a.id, r1(a.x), r1(a.y), a.kind]),
+    br: barrels.map((b) => [b.id, r1(b.x), r1(b.y), b.boomAt ? 1 : 0]),
+    wd: Math.round(wind),
     fi: fires.length ? fires.map((f) => [r1(f.x), r1(f.y), Math.round((1 - f.age / f.life) * 100) / 100]) : undefined,
     mv: terrain.movers.length ? terrain.movers.map((m) => [Math.round(m.a * 1000) / 1000, m.dir]) : undefined,
   };
@@ -1266,6 +1354,8 @@ const bots = createBots({
   crates: () => crates,
   gems: () => gems,
   armors: () => armors,
+  powers: () => powers,
+  wind: () => wind,
   flags: () => flags,
   mode: () => mode,
   fire: (p, msg) => handleFire(p, msg),
@@ -1419,6 +1509,9 @@ setInterval(() => {
   updateGems(dt);
   updateFlags(dt);
   updateArmor();
+  updatePowers();
+  updateBarrels(dt);
+  wind = windBase * (1 + 0.35 * Math.sin(t / 6000));
   updateRegen(dt);
   if (roundEndAt && t >= roundEndAt && !roundOverAt) finishRound(leader(), 'time');
   if (roundOverAt && t >= roundOverAt) startRound();

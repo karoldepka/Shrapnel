@@ -54,6 +54,7 @@ function hardOnLine(T, x0, y0, x1, y1, maxLen) {
 const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
 
 // Mirror of the server's projectile motion. Returns where it explodes and how close that is to the target.
+let WIND = 0; // current wind (px/s²), refreshed every tick: bots aim with it
 function simShot(T, ox, oy, ang, speed, w, tgt, self) {
   const contact = w.key === 'bazooka' || w.key === 'molotov';
   let x = ox + Math.cos(ang) * (R + 4), y = oy + Math.sin(ang) * (R + 4);
@@ -62,6 +63,7 @@ function simShot(T, ox, oy, ang, speed, w, tgt, self) {
   const dt = 1 / 60, maxT = w.fuse || 3;
   for (let t = 0; t < maxT; t += dt) {
     vy += C.GRAVITY * dt;
+    vx += WIND * dt;
     const steps = Math.max(1, Math.ceil((Math.hypot(vx, vy) * dt) / 3));
     for (let i = 0; i < steps; i++) {
       const nx = x + (vx * dt) / steps, ny = y + (vy * dt) / steps;
@@ -136,11 +138,11 @@ module.exports = function createBots(api) {
       if (dist < 280 && cdReady(p, TESLA)) consider(9, { w: TESLA, angle: direct, power: 1 });
       if (dist > 120 && dist < 620 && cdReady(p, RICOCHET)) consider(6, { w: RICOCHET, angle: direct + gauss() * D.aimErr, power: 1 });
       if (dist < 200 && cdReady(p, CALTROPS)) consider(5, { w: CALTROPS, angle: direct, power: 1 });
-      if (dist > 200 && dist < 1300 && cdReady(p, RAIL)) consider(dist > 500 ? 8 : 6.5, { w: RAIL, angle: direct + gauss() * D.aimErr * 0.5, power: 1 });
+      if (dist > 200 && dist < 1300 && cdReady(p, RAIL)) consider(dist > 500 ? 7 : 5.5, { w: RAIL, angle: direct + gauss() * D.aimErr * 0.5, power: 1 });
       if (dist > 320 && cdReady(p, MISSILE)) consider(dist > 600 ? 7 : 4.5, { w: MISSILE, angle: direct, power: 1 });
     }
     if (!los) { // through the ground: the railgun pierces it, the drill bores through
-      if (dist < 1100 && cdReady(p, RAIL) && !steelBetween(T, b.x, b.y, tgt.x, tgt.y)) consider(9.5, { w: RAIL, angle: direct + gauss() * D.aimErr * 0.5, power: 1 });
+      if (dist < 1100 && cdReady(p, RAIL) && !steelBetween(T, b.x, b.y, tgt.x, tgt.y)) consider(Math.random() < 0.35 ? 9.5 : 6, { w: RAIL, angle: direct + gauss() * D.aimErr * 0.5, power: 1 });
       if (dist < 420 && cdReady(p, DRILL) && !steelBetween(T, b.x, b.y, tgt.x, tgt.y)) consider(8.5, { w: DRILL, angle: direct + gauss() * D.aimErr, power: 1 });
     }
     // airstrikes are rare: one bot at a time, now and then, at targets far away under open sky
@@ -236,6 +238,7 @@ module.exports = function createBots(api) {
       for (const q of api.players.values()) {
         if (q === p || !q.alive || !q.joined || (ctf && q.team === p.team)) continue;
         const d = Math.hypot(q.x - b.x, q.y - b.y);
+        if (q.pw === 'gh' && d > 140) continue; // a Ghost is only noticed up close
         const vis = !T.raycast(b.x, b.y, q.x, q.y, R + 2, R + 2);
         const s = d * (vis ? 1 : 1.5) * (q.bot ? 1.15 : 1);
         if (s < bs) { bs = s; best = q; }
@@ -279,6 +282,14 @@ module.exports = function createBots(api) {
           else if (!fight && theirs.carrier) { const c = api.players.get(theirs.carrier); if (c) ai.goal = { x: c.x + (b.x < c.x ? -60 : 60), y: c.y }; } // escort
           else if (!fight && p.id % 3 === 0) ai.goal = { x: mine.hx + (p.team === 0 ? 120 : -120), y: mine.hy }; // defender
           ai.flagGoal = ai.goal !== before && !mine.carrier && !(theirs.carrier && theirs.carrier !== p.id);
+        }
+      }
+      if (!p.pw && !ai.flagRun) { // power-ups nearby are worth a detour
+        let pd = 380;
+        for (const a of api.powers()) {
+          if (a.taken) continue;
+          const d = Math.hypot(a.x - b.x, a.y - b.y);
+          if (d < pd) { pd = d; ai.goal = { x: a.x, y: a.y }; }
         }
       }
       if ((p.armor || 0) < 40 && !ai.flagRun) {
@@ -497,7 +508,7 @@ module.exports = function createBots(api) {
     if (!jet && b.vy > 80 && b.rope.state !== 2 && fuel > 0.05 && deadlyBelow(T, b.x, b.y + 20)) jet = true;
     ai.jetting = jet;
     p.jet = jet;
-    const input = { dir, up, down: false, jet };
+    const input = { dir, up, down: false, jet, haste: p.pw === 'ha' };
     Phys.stepBody(T, b, input, dt / 2);
     Phys.stepBody(T, b, input, dt / 2);
     if (p.digOn) Phys.digMove(T, b, p.aim, dt);
@@ -510,6 +521,7 @@ module.exports = function createBots(api) {
 
   let planBudget = 0;
   function update(dt) {
+    WIND = api.wind ? api.wind() : 0;
     planBudget = 2; // artillery planning is costly: only a few bots may plan a shot per tick
     for (const p of api.players.values()) if (p.bot && p.alive && p.body) think(p, dt);
   }

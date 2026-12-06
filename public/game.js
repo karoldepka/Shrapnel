@@ -63,6 +63,9 @@
   let timeLimit = 0, roundEndAt = 0, deathLoss = 50; // round end in local Date.now() ms, 0 = no limit
   const gems = new Map();
   const armors = new Map();
+  const powerups = new Map(), barrels = new Map();
+  let windNow = 0, slowMo = 0;
+  const POWER_INFO = { od: { name: 'OVERDRIVE', col: '#ff4a4a', rgb: '255,74,74' }, ha: { name: 'HASTE', col: '#ffd24a', rgb: '255,210,74' }, gh: { name: 'GHOST', col: '#bfe8ff', rgb: '191,232,255' } };
   const flags = [];
   const teamScore = [0, 0];
   const TEAM_COLORS = ['#e8453c', '#3d8bfd'], TEAM_NAMES = ['Red', 'Blue'];
@@ -742,6 +745,7 @@
       up: held('up'),
       down: held('down'),
       jet: held('jet'),
+      haste: me.pw === 'ha',
     };
     const hooked = Phys.stepBody(terrain, me, input, dt);
     if (me.digging) {
@@ -896,6 +900,7 @@
         feed.push({ parts: [['New round · ' + (STYLES[m.style | 0] || STYLES[0]).name, '#ffd59a']], t: 6 });
         break;
       case 'win':
+        slowMo = 2.2;
         winBanner = { name: m.name, me: m.id === myId, none: !m.id && !(m.team >= 0), team: m.team ?? -1, t: 6, mode: m.mode || gameMode, reason: m.reason };
         roundEndAt = 0;
         sfx.pickup(me.x, me.y);
@@ -989,6 +994,7 @@
 
   function weaponLabel(key) {
     if (key === 'water') return '→ water →';
+    if (key === 'barrel') return '[Barrel]';
     const w = WEAPONS.find((w) => w.key === key);
     return w ? `[${w.name}]` : '→';
   }
@@ -1004,6 +1010,8 @@
         me.laserEnergy = p.le ?? 1;
         me.heat = p.ht || {};
         me.armor = p.am || 0; me.team = p.tm ?? -1; me.streak = p.st || 0;
+        if (p.pw && me.pw !== p.pw) announcePower(p.pw);
+        me.pw = p.pw || 0; me.pt = p.pt || 0;
         if (p.c) me.color = p.c;
         me.fuel = p.fu ?? 1; me.burning = !!p.bn;
         if (me.flaming && me.fuel <= 0) stopFlame();
@@ -1019,7 +1027,7 @@
       r.name = p.n; r.color = p.c; r.alive = !!p.al; r.hp = p.hp;
       r.tx = p.x; r.ty = p.y; r.tvx = p.vx; r.tvy = p.vy; r.t = nowT;
       r.aim = p.a; r.weapon = p.w; r.charge = p.ch; r.facing = p.f; r.rope = p.r; r.kills = p.k; r.deaths = p.d; r.beam = p.lz; r.gems = p.gm || 0; r.flaming = !!p.fl; r.jet = !!p.jt; r.burning = !!p.bn;
-      r.team = p.tm ?? -1; r.armor = p.am || 0; r.bot = !!p.b;
+      r.team = p.tm ?? -1; r.armor = p.am || 0; r.bot = !!p.b; r.pw = p.pw || 0;
       if (wasDead && r.alive) { r.x = p.x; r.y = p.y; }
     }
     for (const id of remotes.keys()) if (!seen.has(id)) remotes.delete(id);
@@ -1062,6 +1070,10 @@
       am.x = a[1]; am.y = a[2];
     }
     for (const id of armors.keys()) if (!aseen.has(id)) armors.delete(id);
+    const syncMap = (map, list, upd) => { const seen = new Set(); for (const a of list || []) { seen.add(a[0]); let o = map.get(a[0]); if (!o) { o = { id: a[0] }; map.set(a[0], o); } upd(o, a); } for (const id of map.keys()) if (!seen.has(id)) map.delete(id); };
+    syncMap(powerups, m.pu, (o, a) => { o.x = a[1]; o.y = a[2]; o.kind = a[3]; });
+    syncMap(barrels, m.br, (o, a) => { o.x = a[1]; o.y = a[2]; o.lit = a[3]; });
+    if (m.wd !== undefined) windNow = m.wd;
   }
 
   function fx(m) {
@@ -1129,6 +1141,14 @@
         particles.push({ type: 'text', x: m.x, y: m.y - 30, vx: 0, vy: -25, life: 2, max: 2, text: `◆ ${m.n} up for grabs!`, color: '#ffe08a', grav: 0 });
         bell(volAt(m.x, m.y) * 0.08, 1568, 0.5); bell(volAt(m.x, m.y) * 0.06, 2093, 0.5, 0.08);
         break;
+      case 'power': {
+        const P = POWER_INFO[m.kind];
+        bell(volAt(m.x, m.y) * 0.1, 1046, 0.6); bell(volAt(m.x, m.y) * 0.08, 1568, 0.6, 0.07); bell(volAt(m.x, m.y) * 0.07, 2093, 0.7, 0.14);
+        for (let i = 0; i < 20; i++) { const a = Math.random() * TAU, sp = rand(60, 180); particles.push({ type: 'spark', x: m.x, y: m.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.5, max: 0.5, size: 1.8, grav: 0, color: P ? P.col : '#fff' }); }
+        if (m.id !== myId && P) { const who = nameOf(m.id); feed.push({ parts: [[who.n, who.c], [' got ', '#9a92b0'], [P.name, P.col]], t: 5 }); }
+        break;
+      }
+      case 'fuse': noise(volAt(m.x, m.y) * 0.3, 0.25, 'highpass', 5000, 2500); break;
       case 'clank':
         sfx.clank(m.x, m.y);
         for (let i = 0; i < 6; i++) particles.push({ type: 'spark', x: m.x + rand(-26, 26), y: m.y + rand(-4, 4), vx: rand(-90, 90), vy: rand(-110, 10), life: 0.3, max: 0.3, size: 1.5, grav: 0.6, color: '#ffe2a0' });
@@ -2008,6 +2028,52 @@
       drawFlag(f.x, f.y, f.team, false);
     }
   }
+  function drawPowerAura(x, y, kind, vx) {
+    if (kind === 'gh') return;
+    const P = POWER_INFO[kind];
+    ctx.save(); ctx.globalCompositeOperation = 'lighter';
+    const r = 16 + Math.sin(time * 10) * 2;
+    const g = ctx.createRadialGradient(x, y, 4, x, y, r);
+    g.addColorStop(0, `rgba(${P.rgb},0.45)`); g.addColorStop(1, `rgba(${P.rgb},0)`);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, r, 0, TAU); ctx.fill();
+    ctx.restore();
+    if (kind === 'ha' && Math.abs(vx) > 60 && Math.random() < 0.5) particles.push({ type: 'spark', x: x - Math.sign(vx) * 6, y: y + rand(-5, 5), vx: -vx * 0.3, vy: 0, life: 0.2, max: 0.2, size: 1.5, grav: 0, color: '#ffd24a' });
+    if (kind === 'od' && Math.random() < 0.15) particles.push({ type: 'spark', x: x + rand(-7, 7), y: y + rand(-7, 7), vx: 0, vy: -40, life: 0.3, max: 0.3, size: 1.4, grav: 0, color: '#ff6a4a' });
+  }
+  function drawPower(a) {
+    const P = POWER_INFO[a.kind] || POWER_INFO.od, bob = Math.sin(time * 3 + a.id) * 2;
+    ctx.save();
+    ctx.translate(a.x, a.y + bob);
+    ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 26);
+    g.addColorStop(0, `rgba(${P.rgb},0.55)`); g.addColorStop(1, `rgba(${P.rgb},0)`);
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 26, 0, TAU); ctx.fill();
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.rotate(time * 1.5);
+    ctx.strokeStyle = P.col; ctx.lineWidth = 1.6;
+    ctx.beginPath(); for (let k = 0; k < 6; k++) { const an = (k * TAU) / 6; ctx.lineTo(Math.cos(an) * 9, Math.sin(an) * 9); } ctx.closePath(); ctx.stroke();
+    ctx.rotate(-time * 1.5);
+    ctx.fillStyle = '#16131f'; ctx.beginPath(); ctx.arc(0, 0, 6.5, 0, TAU); ctx.fill();
+    ctx.fillStyle = P.col; ctx.font = 'bold 8px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(a.kind === 'od' ? '2×' : a.kind === 'ha' ? '»' : '◌', 0, 3);
+    ctx.restore();
+  }
+  function drawBarrel(b) {
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.fillRect(-6, -8, 13, 18);
+    ctx.fillStyle = b.lit && Math.sin(time * 40) > 0 ? '#ffec80' : '#c4301f'; ctx.fillRect(-6.5, -9, 13, 18);
+    ctx.fillStyle = '#8a1d12'; ctx.fillRect(-6.5, -4, 13, 1.6); ctx.fillRect(-6.5, 3, 13, 1.6);
+    ctx.fillStyle = '#f0c040'; ctx.font = 'bold 7px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('!', 0, 2);
+    ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.fillRect(-5, -8, 2, 16);
+    ctx.restore();
+    if (b.lit && Math.random() < 0.6) particles.push({ type: 'spark', x: b.x + rand(-3, 3), y: b.y - 9, vx: rand(-40, 40), vy: rand(-90, -30), life: 0.25, max: 0.25, size: 1.3, grav: 0.4, color: '#ffd27a' });
+  }
+  function announcePower(kind) {
+    const P = POWER_INFO[kind];
+    if (!P) return;
+    showAnnounce(P.name + '!', P.col, 1.6);
+  }
   function drawArmor(a) {
     const bob = Math.sin(time * 3 + a.id) * 1.5;
     ctx.save();
@@ -2318,6 +2384,8 @@
 
     for (const c of crates.values()) drawCrate(c);
     for (const a of armors.values()) drawArmor(a);
+    for (const a of powerups.values()) drawPower(a);
+    for (const b of barrels.values()) drawBarrel(b);
     for (const g of gems.values()) drawGem(g);
     drawFlags();
 
@@ -2330,12 +2398,18 @@
     for (const r of remotes.values()) {
       if (!r.alive) continue;
       if (r.weapon === SNIPER && r.x > camX - 50 && r.x < camX + vw + 50 && r.y > camY - 50 && r.y < camY + vh + 50) drawSight(r.x, r.y, r.aim, false);
+      if (r.pw) drawPowerAura(r.x, r.y, r.pw, r.tvx || 0);
+      if (r.pw === 'gh') ctx.globalAlpha = 0.1 + 0.05 * Math.sin(time * 6);
       drawNinja(r.x, r.y, r.color, r.aim, r.facing, r.weapon, r.charge, r.walkPhase, r.tvx);
-      drawTag(r.x, r.y, r.name, r.color, r.hp, r.armor, r.gems);
+      ctx.globalAlpha = 1;
+      if (r.pw !== 'gh') drawTag(r.x, r.y, r.name, r.color, r.hp, r.armor, r.gems);
     }
     if (me.alive) {
       if (me.weapon === SNIPER) drawSight(me.x, me.y, me.aim, true);
+      if (me.pw) drawPowerAura(me.x, me.y, me.pw, me.vx);
+      if (me.pw === 'gh') ctx.globalAlpha = 0.45;
       drawNinja(me.x, me.y, me.color, me.aim, me.facing, me.weapon, me.charging ? me.charge : 0, me.walkPhase, me.vx);
+      ctx.globalAlpha = 1;
       if (weaponToast > 0) {
         ctx.globalAlpha = Math.min(1, weaponToast * 2);
         ctx.font = 'bold 9px system-ui, sans-serif'; ctx.textAlign = 'center';
@@ -2455,6 +2529,30 @@
       if (cdf > 0) { ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(bx, by + SH * (1 - cdf), SW, SH * cdf); }
     }
 
+    // wind: streaks drifting across the screen and an arrow at the top
+    if (Math.abs(windNow) > 6) {
+      const n = Math.min(40, Math.abs(windNow) / 3), sp = windNow * 6;
+      ctx.strokeStyle = 'rgba(255,255,255,0.13)'; ctx.lineWidth = 1;
+      for (let i = 0; i < n; i++) {
+        const x = (((i * 977 + time * sp * (0.7 + (i % 5) * 0.12)) % (W + 120)) + W + 120) % (W + 120) - 60, y = (i * 211) % H + Math.sin(time * 2 + i) * 6;
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - Math.sign(windNow) * (10 + Math.abs(windNow) * 0.15), y); ctx.stroke();
+      }
+    }
+    if (windNow) {
+      const cxw = 12 + 114, wy = 136, s = Math.min(1, Math.abs(windNow) / 200), len = 14 + s * 60, d = Math.sign(windNow); // under the minimap
+      ctx.fillStyle = 'rgba(12,10,26,0.55)'; roundRect(12, wy, 228, 22, 8); ctx.fill();
+      ctx.strokeStyle = s > 0.6 ? '#ff9a6a' : '#bfe8ff'; ctx.lineWidth = 2.5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(cxw - (d * len) / 2, wy + 11); ctx.lineTo(cxw + (d * len) / 2, wy + 11); ctx.lineTo(cxw + (d * len) / 2 - d * 6, wy + 6); ctx.moveTo(cxw + (d * len) / 2, wy + 11); ctx.lineTo(cxw + (d * len) / 2 - d * 6, wy + 16); ctx.stroke();
+      ctx.fillStyle = '#9a92b0'; ctx.font = '9px system-ui, sans-serif'; ctx.textAlign = 'left';
+      ctx.fillText('wind', 20, wy + 14);
+    }
+    if (me.alive && me.pw && POWER_INFO[me.pw]) { // active power-up with its timer
+      const P = POWER_INFO[me.pw], py0 = windNow ? 162 : 136;
+      ctx.fillStyle = 'rgba(12,10,26,0.7)'; roundRect(12, py0, 228, 22, 8); ctx.fill();
+      ctx.fillStyle = P.col; ctx.font = 'bold 12px system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(`${P.name}  ${Math.ceil(me.pt || 0)}s`, 126, py0 + 15);
+    }
+
     // scoreboard (top-right)
     const harvest = gameMode === 'harvest';
     let all = [{ name: me.name, color: me.color, k: me.kills, d: me.deaths, g: me.gems || 0, self: true, team: me.team }];
@@ -2520,6 +2618,7 @@
     for (const m of terrain.movers) ctx.fillRect(mx + (m.x - m.w) * k, my + m.y * k - 1, m.w * 2 * k, 2);
     ctx.fillStyle = '#8fc0ff';
     for (const a of armors.values()) ctx.fillRect(mx + a.x * k - 1.5, my + a.y * k - 1.5, 3, 3);
+    for (const a of powerups.values()) { ctx.fillStyle = (POWER_INFO[a.kind] || POWER_INFO.od).col; ctx.fillRect(mx + a.x * k - 2, my + a.y * k - 2, 4, 4); }
     for (const f of flags) {
       const p = f.carrier ? posOf(f.carrier) || f : f, fx = mx + p.x * k, fy = my + p.y * k;
       ctx.fillStyle = '#000'; ctx.fillRect(fx - 1, fy - 8, 7, 9);
@@ -2674,7 +2773,8 @@
       updateFlameFx(dt);
       updateJetFx(dt);
       updateBolts(dt);
-      updateParticles(dt);
+      if (slowMo > 0) slowMo -= dt;
+      updateParticles(slowMo > 0 ? dt * 0.25 : dt); // round won: the last blasts hang in the air
       updateCamera(dt);
       sendAcc += dt;
       if (sendAcc >= 1 / 30) { sendAcc %= 1 / 30; sendState(); }

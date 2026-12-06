@@ -47,7 +47,7 @@
     // sticks to the first thing it touches (terrain or a player) and blows up when the fuse runs out
     { key: 'sticky', name: 'Sticky Bomb', short: 'Sticky', charge: true, minSpeed: 200, maxSpeed: 760, cooldown: 1.4, radius: 32, damage: 52, fuse: 2.2 },
     // instant slug that pierces terrain (drilling a thin tunnel) and every player on the line
-    { key: 'rail', name: 'Railgun', short: 'Rail', charge: false, auto: true, cooldown: 2.8, damage: 68, range: 1400, hole: 5 },
+    { key: 'rail', name: 'Railgun', short: 'Rail', charge: false, auto: true, cooldown: 3.5, damage: 62, range: 1400, hole: 5 },
     // calls `bombs` bombs down from the sky onto the cursor's x
     { key: 'airstrike', name: 'Airstrike', short: 'Air', charge: false, cooldown: 16, radius: 28, damage: 36, bombs: 5 },
     // tunnels through terrain for `drill` s, then explodes (or on hitting a player)
@@ -136,8 +136,11 @@
     { key: 'shield', label: 'Shield % per crystal', def: 0, only: 'harvest', num: [0, 100], unit: '%', ch: [[0, 'Off'], [1, '1% per crystal'], [2, '2% per crystal'], [3, '3% per crystal']] },
     { key: 'ff', label: 'Friendly fire', def: 0, only: 'ctf', ch: [[0, 'Off'], [1, 'On']] },
     { key: 'regen', label: 'Health regen (HP/s)', def: 0, num: [0, 100], unit: ' HP/s', ch: [[0, 'Off'], [1, 'Slow'], [3, 'Normal'], [8, 'Fast']] },
+    { key: 'powerups', label: 'Power-ups', def: 2, num: [0, 20], int: true, ch: [[0, 'Off'], [1, 'Rare'], [2, 'Some'], [4, 'Lots']] },
+    { key: 'barrels', label: 'Explosive barrels', def: 6, num: [0, 40], int: true, ch: [[0, 'Off'], [3, 'Few'], [6, 'Some'], [12, 'Lots']] },
     { key: 'armor', label: 'Armor pickups', def: 0, num: [0, 40], int: true, ch: [[0, 'Off'], [2, 'A little'], [4, 'Some'], [7, 'Lots']] },
     { key: 'filter', label: 'Name filter', def: 1, ch: [[1, 'On'], [0, 'Off']] },
+    { key: 'wind', label: 'Wind', grp: 'Weapons', def: 1, num: [0, 5], ch: [[0, 'Off'], [1, 'Light'], [2, 'Strong'], [3, 'Gale']] },
     { key: 'mturn', label: 'Missile turn rate', grp: 'Weapons', def: 2, num: [0.25, 8], unit: '×', ch: [[1, 'Classic'], [2, 'Agile'], [3, 'Very agile'], [5, 'Insane']] },
     { key: 'style', label: 'Map style', def: -1, map: true, ch: [[-1, 'Random']].concat(STYLES.map((st, i) => [i, st.name])) },
     { key: 'cover', label: 'Land cover (%)', def: 0, map: true, num: [0, 95], unit: '%', ch: [[0, 'Auto (per style)'], [15, '15%'], [25, '25%'], [35, '35%'], [50, '50%'], [65, '65%'], [80, '80%']] },
@@ -1158,10 +1161,11 @@
     b.jetting = jetting;
     const g = b.jumpLock <= 0 && !jetting ? groundContact(T, b) : null;
     b.grounded = !!g;
+    const hs = input.haste ? 1.5 : 1; // Haste power-up
     if (jetting) {
-      b.jetFuel = Math.max(0, b.jetFuel - dt / C.JET_TIME);
+      b.jetFuel = Math.max(0, b.jetFuel - dt / (C.JET_TIME * hs));
       b.jetIdle = 0;
-      if (b.vy > -C.JET_UP) b.vy = Math.max(-C.JET_UP, b.vy - C.JET_ACC * dt);
+      if (b.vy > -C.JET_UP * hs) b.vy = Math.max(-C.JET_UP * hs, b.vy - C.JET_ACC * hs * dt);
       if (dir && b.vx * dir < 260) b.vx += dir * 520 * dt;
     } else {
       b.jetIdle = (b.jetIdle || 0) + dt;
@@ -1199,15 +1203,15 @@
         // walk along the surface tangent; no gravity while standing, so gentle slopes don't slide
         const tx = -g.ny, ty = g.nx;
         const cur = b.vx * tx + b.vy * ty;
-        const nv = cur + (dir * 115 - cur) * Math.min(1, dt * (dir ? 14 : 20));
+        const nv = cur + (dir * 115 * hs - cur) * Math.min(1, dt * (dir ? 14 : 20));
         b.vx = tx * nv; b.vy = ty * nv;
         walking = true;
-        if (dir) b.walkPhase += dt * 14;
+        if (dir) b.walkPhase += dt * 14 * hs;
       }
     } else if (attached) {
       b.vx += dir * 430 * dt;
-    } else if (!jetting && dir && b.vx * dir < 150) {
-      b.vx += dir * 300 * dt;
+    } else if (!jetting && dir && b.vx * dir < 150 * hs) {
+      b.vx += dir * 300 * hs * dt;
     }
 
     if (!walking) b.vy += C.GRAVITY * dt;

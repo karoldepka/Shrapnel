@@ -56,6 +56,13 @@ Open http://localhost:3000. Other players on your network join with the `network
 - **Hopper**: hops along the ground, popping at every bounce, with a bigger bang at the end.
 - **Caltrops**: a fan of spikes that settle on the ground and hurt whoever steps on them.
 
+Around the map:
+
+- **Explosive barrels**: shoot them, blow them up or set them on fire and they explode and spill burning fuel. Barrels near a blast go off too, so they chain.
+- **Power-ups** (15 s or so): **Overdrive** doubles your damage, **Haste** makes you run, fly and climb faster, and **Ghost** makes you nearly invisible (no name tag; bots only notice you up close). Everyone sees who picked one up.
+- **Wind** changes every round and pushes everything thrown or lobbed. The arrow under the minimap shows it; bots aim with it.
+- When a round is won, the last blasts hang in the air in slow motion.
+
 Health crates parachute in now and then (+40 HP). Optional armor pickups (+50 armor, absorbs 60% of damage) and health regeneration are match settings. Falling in the water (or lava) kills you. If someone hit you shortly before, the kill counts for them. You respawn after 1 s.
 
 ## Modes and maps
@@ -69,7 +76,7 @@ Map styles: Sunset Meadows, Crystal Caverns, Red Canyon, Frozen Isles, Ashen Vol
 Terrain comes in four materials: soil, stone (explosions only take half a bite out of it), rock boulders (almost indestructible: a blast only chips them) and steel (indestructible). Boulders sit half-buried on the surface, sometimes in little piles, and a few are buried underground. Bricks (stone) and steel form buildings: bunkers with a door, a firing slit and a steel roof, watchtowers with a cabin on steel legs, brick pillboxes, gated walls, floating steel decks with a brick hut for cover, and brick stairs, plus loose steel walls, ramps and girders. Maps can also have moving steel platforms: lifts, sliders, swings hanging on ropes, and moving bunkers (a steel cabin with a roof and low doors on both sides that gives cover while it carries you). You ride them, can hook your rope to them, and they clank and turn back when they hit the terrain. Some crystals spawn on moving platforms and ride along, an uneven destructible roof, and no water (a steel floor instead). If the ground your rope is hooked to gets blown away, the rope lets go.
 
 **Settings**: the first player picks the match and map settings on the join screen (under "Match & map settings"). Anyone can change them in game from the Esc menu; changing the mode or a map setting starts a new round on a new map. Numeric settings have presets plus a "Custom…" entry for any value. Settings include:
-- Match: mode, time limit, crystals or captures to win, crystals lost on death, crystals on the map, respawn speed, crystals from the sky, crystal shield, friendly fire, health regen, armor pickups, name filter.
+- Match: mode, time limit, crystals or captures to win, crystals lost on death, crystals on the map, respawn speed, crystals from the sky, crystal shield, friendly fire, health regen, power-ups, explosive barrels, armor pickups, name filter. Weapons: wind, missile turn rate.
 - Map: style, land cover (% of the map that is land), land thickness, brick & steel buildings, boulders, water, roof, moving platforms.
 
 "Export" saves the settings, bot setup and key bindings as a JSON file (and copies it to the clipboard); "Import" loads one. When the time runs out, the player with the most crystals (Harvester) or kills (Deathmatch), or the team with more captures, wins.
