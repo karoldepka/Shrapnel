@@ -288,7 +288,7 @@ function placeSurfaceGem() {
 function placeBuriedGem() {
   for (let tries = 0; tries < 300; tries++) {
     const x = rand(150, C.MAP_W - 150), y = rand(110, Math.min(C.WATER_Y, C.MAP_H) - 30);
-    if (!terrain.solid(x, y) || terrain.matAt(x, y) >= 2) continue; // never inside steel or boulders
+    if (!terrain.solid(x, y) || terrain.matAt(x, y) >= 1) continue; // only in diggable soil (not stone bricks, boulders or steel)
     let air = false, buried = true;
     for (const [dx, dy] of DIRS8) {
       if (!terrain.solid(x + dx * 26, y + dy * 26)) air = true;
@@ -902,7 +902,7 @@ function snapshot() {
     fg: mode === 'ctf' ? flags.map((f) => [f.team, r1(f.x), r1(f.y), f.carrier, f.home ? 1 : 0, r1(f.hx), r1(f.hy)]) : null,
     ts: mode === 'ctf' ? teamScore : null,
     ar: armors.filter((a) => !a.taken).map((a) => [a.id, r1(a.x), r1(a.y)]),
-    mt: Math.round((Date.now() - mapStart)) / 1000,
+    mv: terrain.movers.length ? terrain.movers.map((m) => [Math.round(m.a * 1000) / 1000, m.dir]) : undefined,
   };
 }
 // heat of the overheating weapons: { weaponIndex: [heat, locked] } (only the ones not cold)
@@ -1076,7 +1076,8 @@ setInterval(() => {
   const t = now();
   const dt = Math.min(0.05, (t - lastTick) / 1000);
   lastTick = t;
-  terrain.setTime((t - mapStart) / 1000);
+  const bumped = terrain.stepMovers(dt);
+  if (bumped) for (const i of bumped) { const m = terrain.movers[i]; broadcast({ t: 'fx', k: 'clank', x: m.x, y: m.y }); }
   bots.update(dt);
   updateLasers(dt);
   updateHeat(dt);

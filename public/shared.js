@@ -465,7 +465,8 @@
   };
 
   // ---- moving platforms (steel, indestructible): lifts, sliders and swings hanging on ropes.
-  // Their position is a pure function of the map clock, so every client agrees without extra syncing.
+  // Each runs along its path by a phase angle `a`; when the next step would push it into the terrain it
+  // turns back (dir flips). The server steps them and sends a/dir in snapshots; clients predict between.
   Terrain.prototype.addMovers = function (s) {
     const n = Math.max(0, Math.round(this.opts.movers * 4));
     if (!n) return;
@@ -497,19 +498,54 @@
     for (const m of this.movers) { m.x = m.cx; m.y = m.cy; m.vx = 0; m.vy = 0; }
     this.setTime(0);
   };
+  const TAU2 = Math.PI * 2;
+  function moverPos(m, a) {
+    if (m.type === 'swing') { const th = m.amp * Math.sin(a); return [m.px + Math.sin(th) * m.len, m.py + Math.cos(th) * m.len]; }
+    const k = (1 - Math.cos(a)) / 2;
+    return [m.x0 + (m.x1 - m.x0) * k, m.y0 + (m.y1 - m.y0) * k];
+  }
+  // Put every platform at its starting point of the path for map time t (no collisions).
   Terrain.prototype.setTime = function (t) {
-    this.time = t;
     for (const m of this.movers) {
-      const w = (2 * Math.PI) / m.per, a = w * t + m.ph;
-      if (m.type === 'swing') {
-        const th = m.amp * Math.sin(a), om = m.amp * Math.cos(a) * w;
-        m.x = m.px + Math.sin(th) * m.len; m.y = m.py + Math.cos(th) * m.len;
-        m.vx = Math.cos(th) * m.len * om; m.vy = -Math.sin(th) * m.len * om;
-      } else {
-        const k = (1 - Math.cos(a)) / 2, dk = (Math.sin(a) * w) / 2;
-        m.x = m.x0 + (m.x1 - m.x0) * k; m.y = m.y0 + (m.y1 - m.y0) * k;
-        m.vx = (m.x1 - m.x0) * dk; m.vy = (m.y1 - m.y0) * dk;
+      m.a = (((TAU2 / m.per) * t + m.ph) % TAU2 + TAU2) % TAU2; m.dir = 1;
+      [m.x, m.y] = moverPos(m, m.a); m.vx = 0; m.vy = 0;
+    }
+  };
+  // Would a platform at x,y overlap the terrain (other platforms don't count)?
+  Terrain.prototype.moverBlocked = function (m, x, y) {
+    for (let i = -3; i <= 3; i++) {
+      const px = x + (m.w * i) / 3;
+      if (this.value(px, y - m.h) >= 0.5 || this.value(px, y + m.h) >= 0.5) return true;
+    }
+    return this.value(x - m.w, y) >= 0.5 || this.value(x + m.w, y) >= 0.5;
+  };
+  // Advance the platforms; one that would run into the terrain stops and turns back.
+  // Returns the indices of platforms that bumped this step.
+  Terrain.prototype.stepMovers = function (dt) {
+    let bumped = null;
+    for (let i = 0; i < this.movers.length; i++) {
+      const m = this.movers[i];
+      if (m.corr) { const c = m.corr * Math.min(1, dt * 6); m.a += c; m.corr -= c; } // client: ease toward the server
+      const na = m.a + m.dir * (TAU2 / m.per) * dt;
+      const [nx, ny] = moverPos(m, na);
+      if (this.moverBlocked(m, nx, ny) && !this.moverBlocked(m, m.x, m.y)) {
+        m.dir = -m.dir; m.vx = 0; m.vy = 0;
+        (bumped || (bumped = [])).push(i);
+        continue;
       }
+      m.a = ((na % TAU2) + TAU2) % TAU2;
+      m.vx = dt > 0 ? (nx - m.x) / dt : 0; m.vy = dt > 0 ? (ny - m.y) / dt : 0;
+      m.x = nx; m.y = ny;
+    }
+    return bumped;
+  };
+  // Client: take the server's phase/direction for each platform ([[a, dir], ...]).
+  Terrain.prototype.syncMovers = function (mv) {
+    for (let i = 0; i < this.movers.length && i < mv.length; i++) {
+      const m = this.movers[i], sa = mv[i][0];
+      m.dir = mv[i][1] < 0 ? -1 : 1;
+      let d = sa - m.a; d -= Math.round(d / TAU2) * TAU2;
+      if (Math.abs(d) > 0.6) { m.a = sa; m.corr = 0; [m.x, m.y] = moverPos(m, sa); } else m.corr = d;
     }
   };
   // Index of the moving platform at (x, y) (within pad px), or -1.

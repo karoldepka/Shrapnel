@@ -418,6 +418,7 @@
     pod(x, y) { const v = volAt(x, y); noise(v * 0.35, 0.22, 'bandpass', 700, 2400, 1.3); noise(v * 0.18, 0.04, 'highpass', 3000, 2000); },
     miniboom(x, y) { const v = volAt(x, y); noise(v * 0.5, 0.25, 'lowpass', 3500, 120); thump(v * 0.3, 160, 50, 0.15); },
     head(x, y, mine) { const v = mine ? 0.9 : volAt(x, y); thump(v * 0.4, 220, 90, 0.08); noise(v * 0.3, 0.08, 'bandpass', 1800, 700, 3); if (mine) bell(0.25, 1046, 0.6, 0.05, GLASS); },
+    clank(x, y) { const v = volAt(x, y); bell(v * 0.12, 210, 0.4, 0, METAL); noise(v * 0.4, 0.12, 'lowpass', 1400, 200, 1.2); },
     armor(x, y) { const v = volAt(x, y); bell(v * 0.15, 660, 0.5, 0, METAL); noise(v * 0.25, 0.15, 'bandpass', 1200, 2400, 2); },
     // hit marker: a short dry tick, brighter for big hits, a deeper knock on a kill
     hitmark(d, kill) {
@@ -452,7 +453,6 @@
   function buildTerrain(seed, style, carves, opts) {
     theme = THEMES[(STYLES[style] || STYLES[0]).key];
     terrain = new Terrain(seed, style, opts);
-    mapClock.t = -1;
     texCanvas = document.createElement('canvas');
     texCanvas.width = MW; texCanvas.height = MH;
     const tctx = texCanvas.getContext('2d');
@@ -613,14 +613,9 @@
     for (const c of vis) ctx.stroke(c.top);
   }
 
-  // map clock for the moving platforms: follows the server's, smoothed
-  const mapClock = { t: -1, base: 0, at: 0 };
+  // moving platforms: stepped locally (same collision rules as the server), nudged to the server's phase on each snapshot
   function updateMapClock(dt) {
-    if (!terrain || !mapClock.at) return;
-    const est = mapClock.base + (performance.now() - mapClock.at) / 1000;
-    if (mapClock.t < 0 || Math.abs(est - mapClock.t) > 0.5) mapClock.t = est;
-    else mapClock.t += dt + (est - mapClock.t) * 0.1;
-    terrain.setTime(mapClock.t);
+    if (terrain && terrain.movers.length) terrain.stepMovers(dt);
   }
   function drawMovers() {
     for (const m of terrain.movers) {
@@ -949,7 +944,7 @@
 
   function onSnap(m) {
     const nowT = performance.now();
-    if (m.mt !== undefined) { mapClock.base = m.mt; mapClock.at = nowT; }
+    if (m.mv && terrain) terrain.syncMovers(m.mv);
     const seen = new Set();
     for (const p of m.p) {
       if (p.id === myId) {
@@ -1035,6 +1030,10 @@
         particles.push({ type: 'smoke', x: m.x, y: m.y, vx: Math.cos(m.a) * 40, vy: -8, life: 0.9, max: 0.9, size: 4, grav: 0, color: '220,220,220' });
         break;
       }
+      case 'clank':
+        sfx.clank(m.x, m.y);
+        for (let i = 0; i < 6; i++) particles.push({ type: 'spark', x: m.x + rand(-26, 26), y: m.y + rand(-4, 4), vx: rand(-90, 90), vy: rand(-110, 10), life: 0.3, max: 0.3, size: 1.5, grav: 0.6, color: '#ffe2a0' });
+        break;
       case 'pod': sfx.pod(m.x, m.y); particles.push({ type: 'smoke', x: m.x, y: m.y, vx: -Math.cos(m.a) * 50, vy: -Math.sin(m.a) * 50 - 10, life: 0.5, max: 0.5, size: 3, grav: 0, color: '230,225,220' }); break;
       case 'head': {
         const mine = m.by === myId, vic = m.id === myId;

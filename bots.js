@@ -26,13 +26,13 @@ const FLAME = WEAPONS.findIndex((w) => w.key === 'flame');
 const SNIPER = WEAPONS.findIndex((w) => w.key === 'sniper');
 const ROCKETS = WEAPONS.findIndex((w) => w.key === 'rockets');
 const hot = (p, wi) => !!(p.locked && p.locked[wi]) || ((p.heat && p.heat[wi]) || 0) > 0.7;
-// Steel (indestructible terrain or a moving platform) on the straight line between two points
+// Hard material (stone bricks, boulders, steel or a moving platform) on the straight line between two points
 // (only the first maxLen px are checked). Bots never try to dig through it.
-function steelOnLine(T, x0, y0, x1, y1, maxLen) {
+function hardOnLine(T, x0, y0, x1, y1, maxLen) {
   const d = Math.hypot(x1 - x0, y1 - y0);
-  if (d < 1) return T.matAt(x0, y0) >= 2;
+  if (d < 1) return T.matAt(x0, y0) >= 1;
   const len = Math.min(d, maxLen || d);
-  for (let t = 0; t <= len; t += 5) if (T.matAt(x0 + ((x1 - x0) * t) / d, y0 + ((y1 - y0) * t) / d) >= 2) return true;
+  for (let t = 0; t <= len; t += 5) if (T.matAt(x0 + ((x1 - x0) * t) / d, y0 + ((y1 - y0) * t) / d) >= 1) return true;
   return false;
 }
 const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
@@ -226,7 +226,7 @@ module.exports = function createBots(api) {
           for (const g of api.gems()) {
             if (g.dead || g.y > C.WATER_Y - 10 || (ai.badGems.get(g.id) || 0) > tnow) continue;
             // a buried crystal behind steel can't be dug out from here: skip it
-            if (g.embedded && Math.hypot(g.x - b.x, g.y - b.y) < DIG_REACH && steelOnLine(T, b.x, b.y, g.x, g.y)) { ai.badGems.set(g.id, tnow + 6000); continue; }
+            if (g.embedded && Math.hypot(g.x - b.x, g.y - b.y) < DIG_REACH && hardOnLine(T, b.x, b.y, g.x, g.y)) { ai.badGems.set(g.id, tnow + 6000); continue; }
             // loose crystals (dropped by the dead, or lying around) are the juiciest: chase those first
             const s = Math.hypot(g.x - b.x, (g.y - b.y) * 1.4) * (g.embedded ? 1 : 0.35) * (g.v >= 3 ? 0.6 : 1);
             if (s < gs) { gs = s; ai.gem = g; }
@@ -349,7 +349,7 @@ module.exports = function createBots(api) {
       // close to a buried crystal: tunnel straight to it (digging pushes the bot forward)
       const gemD = ai.gem ? Math.hypot(ai.gem.x - b.x, ai.gem.y - b.y) : 1e9;
       p.digOn = !tgt && !!ai.gem && ai.gem.embedded && gemD < DIG_REACH && b.rope.state === 0;
-      if (p.digOn && steelOnLine(T, b.x, b.y, ai.gem.x, ai.gem.y, 40)) { // steel right ahead: give up on this crystal for a while
+      if (p.digOn && hardOnLine(T, b.x, b.y, ai.gem.x, ai.gem.y, 40)) { // steel right ahead: give up on this crystal for a while
         p.digOn = false;
         (ai.badGems || (ai.badGems = new Map())).set(ai.gem.id, Date.now() + 8000);
         ai.gem = null; ai.thinkT = 0;
@@ -394,7 +394,7 @@ module.exports = function createBots(api) {
     const vertical = goal && Math.abs(gdx) <= (ai.gem ? 12 : 30) && Math.abs(gdy) > (ai.gem ? 14 : 25);
     if ((vertical || ai.noProg > 2) && r.state === 0 && !ai.digT && !ai.pending && !p.digOn && !(hopReach && (ai.jumps || 0) < 2)) {
       if (gdy < -60 && b.grounded && tryRope(T, p, b, gdx >= 0 ? 1 : -1, false)) ai.noProg = 0;
-      else if ((b.grounded || ai.noProg > 2) && !steelOnLine(T, b.x, b.y, goal.x, goal.y, 45)) { ai.digT = 1.3; ai.digToGoal = true; ai.noProg = 0; }
+      else if ((b.grounded || ai.noProg > 2) && !hardOnLine(T, b.x, b.y, goal.x, goal.y, 45)) { ai.digT = 1.3; ai.digToGoal = true; ai.noProg = 0; }
       else if (tryRope(T, p, b, gdx >= 0 ? 1 : -1, false)) ai.noProg = 0; // steel in the way: go over it
       else { ai.noProg = 0; ai.wander = null; ai.goal = null; ai.thinkT = 0; } // unreachable from here: rethink
     }
@@ -425,7 +425,7 @@ module.exports = function createBots(api) {
           if (ai.stuckT > 0.2) b.jumpQueued = 0.15;
           // still blocked after jumping: tunnel through, and if that doesn't help, rope over
           // (not into steel: jump or rope over that instead)
-          if (ai.stuckT > 0.45 && !ai.digT && !steelOnLine(T, b.x, b.y - 2, b.x + dir * 40, b.y - 6)) { ai.digT = 1.2; ai.digDir = dir; ai.digToGoal = false; }
+          if (ai.stuckT > 0.45 && !ai.digT && !hardOnLine(T, b.x, b.y - 2, b.x + dir * 40, b.y - 6)) { ai.digT = 1.2; ai.digDir = dir; ai.digToGoal = false; }
           else if (ai.stuckT > 0.45 && !ai.digT && ai.stuckT < 0.5) tryRope(T, p, b, dir, false);
           if (ai.stuckT > 1.8) { tryRope(T, p, b, dir, false); ai.stuckT = 0; }
         }
@@ -440,7 +440,7 @@ module.exports = function createBots(api) {
       ai.digT = Math.max(0, ai.digT - dt);
       // hit steel while digging: stop and get round it another way
       const da = ai.digToGoal && goal ? Math.atan2(goal.y - b.y, goal.x - b.x) : ai.digDir > 0 ? -0.2 : Math.PI + 0.2;
-      if (T.matAt(b.x + Math.cos(da) * (R + 6), b.y + Math.sin(da) * (R + 6)) >= 2) { ai.digT = 0; b.jumpQueued = 0.15; }
+      if (T.matAt(b.x + Math.cos(da) * (R + 6), b.y + Math.sin(da) * (R + 6)) >= 1) { ai.digT = 0; b.jumpQueued = 0.15; }
     }
     if (ai.digT > 0) {
       if (!ai.pending) {
