@@ -16,6 +16,9 @@
     TICK_HZ: 60,
     SNAP_HZ: 30,
     RESPAWN_MS: 1000,
+    JET_ACC: 1250,         // jetpack upward acceleration (px/s^2)
+    JET_UP: 300,           // max climb speed while jetting
+    JET_TIME: 2.2,         // seconds of thrust on a full tank
   };
 
   const WEAPONS = [
@@ -108,6 +111,7 @@
     { key: 'cover', label: 'Land cover (%)', def: 0, map: true, num: [0, 95], unit: '%', ch: [[0, 'Auto (per style)'], [15, '15%'], [25, '25%'], [35, '35%'], [50, '50%'], [65, '65%'], [80, '80%']] },
     { key: 'land', label: 'Land thickness', def: 0, map: true, num: [-5, 5], ch: [[-2, 'Very little'], [-1, 'Less'], [0, 'Normal'], [1, 'More'], [2, 'Lots']] },
     { key: 'hard', label: 'Indestructible', def: 1, map: true, num: [0, 6], ch: [[0, 'None'], [1, 'Some'], [2, 'Lots'], [3, 'Fortress']] },
+    { key: 'rocks', label: 'Boulders', def: 1, map: true, num: [0, 6], ch: [[0, 'None'], [1, 'Some'], [2, 'Lots']] },
     { key: 'water', label: 'Water', def: 1, map: true, ch: [[1, 'On'], [0, 'Off (solid floor)']] },
     { key: 'roof', label: 'Roof', def: 0, map: true, num: [0, 5], ch: [[0, 'Off'], [1, 'Thin'], [2, 'Thick']] },
     { key: 'movers', label: 'Moving platforms', def: 1, map: true, num: [0, 6], ch: [[0, 'Off'], [1, 'Some'], [2, 'Lots']] },
@@ -135,14 +139,14 @@
     this.seed = seed >>> 0;
     this.style = STYLES[style] ? style | 0 : 0;
     const num = (v, d) => (isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : d);
-    this.opts = { cover: num(opts.cover, 0), land: num(opts.land, 0), hard: num(opts.hard, 1), water: Number(opts.water) === 0 ? 0 : 1, roof: num(opts.roof, 0), movers: num(opts.movers, 1) };
+    this.opts = { cover: num(opts.cover, 0), land: num(opts.land, 0), hard: num(opts.hard, 1), water: Number(opts.water) === 0 ? 0 : 1, roof: num(opts.roof, 0), movers: num(opts.movers, 1), rocks: num(opts.rocks, 1) };
     this.w = C.MAP_W;
     this.h = C.MAP_H;
     this.cell = CELL;
     this.nw = Math.ceil(this.w / CELL) + 1;
     this.nh = Math.ceil(this.h / CELL) + 1;
     this.f = new Float32Array(this.nw * this.nh);
-    this.mat = new Uint8Array(this.nw * this.nh); // 0 soil, 1 stone (hard to destroy), 2 steel (indestructible)
+    this.mat = new Uint8Array(this.nw * this.nh); // 0 soil, 1 stone (hard to destroy), 2 steel (indestructible), 3 rock (boulders, barely chipped)
     this.movers = [];
     this.time = 0;
     // there is only ever one live map per process, so the water line is global
@@ -374,6 +378,7 @@
       }
     }
     if (!o.water) for (let j = Math.floor((this.h - 26) / CELL); j < nh; j++) for (let i = 0; i < nw; i++) mat[j * nw + i] = 2;
+    this.addBoulders();
     if (!o.hard) return;
     const rnd = mulberry32((this.seed ^ 0x5eed1e) >>> 0);
     const count = Math.round(o.hard * 7);
@@ -392,14 +397,48 @@
       else { const len = 40 + rnd() * 45; this.stamp(sdBox(len, 5), x, top - 70 - rnd() * 70, 0); }
     }
   };
+  // Boulders: lumpy rock (material 3) that explosions only chip. Half-buried on the surface (sometimes in
+  // little piles) and a few embedded underground.
+  Terrain.prototype.addBoulders = function () {
+    const o = this.opts;
+    if (!(o.rocks > 0)) return;
+    const rnd = mulberry32((this.seed ^ 0xb01d3) >>> 0);
+    const count = Math.round(o.rocks * 8);
+    for (let n = 0; n < count; n++) {
+      const x = 120 + rnd() * (this.w - 240);
+      const top = this.surfaceBelow(x, o.roof ? 170 : 90);
+      if (top === null) continue;
+      const r = 13 + rnd() * 20;
+      this.stamp(sdRock(r, rnd), x, top + r * (0.15 + rnd() * 0.3), rnd() * 6.28, 3);
+      if (rnd() < 0.35) { // a smaller one leaning on it
+        const r2 = r * (0.45 + rnd() * 0.3), side = rnd() < 0.5 ? -1 : 1;
+        this.stamp(sdRock(r2, rnd), x + side * (r + r2 * 0.5), top + r2 * 0.4, rnd() * 6.28, 3);
+      }
+    }
+    const buried = Math.round(o.rocks * 5);
+    for (let n = 0, tries = 0; n < buried && tries < 200; tries++) {
+      const x = 100 + rnd() * (this.w - 200), y = 300 + rnd() * (Math.min(C.WATER_Y, this.h) - 380);
+      if (this.value(x, y) < 0.9) continue;
+      this.stamp(sdRock(10 + rnd() * 14, rnd), x, y, rnd() * 6.28, 3);
+      n++;
+    }
+  };
+  // lumpy circle: radius wobbles with two harmonics, so no two boulders look alike
+  const sdRock = (r, rnd) => {
+    const p1 = rnd() * 6.28, p2 = rnd() * 6.28, a1 = 0.1 + rnd() * 0.1, a2 = 0.05 + rnd() * 0.06;
+    return (x, y) => {
+      const t = Math.atan2(y, x);
+      return Math.sqrt(x * x + y * y) - r * (1 + a1 * Math.sin(3 * t + p1) + a2 * Math.sin(5 * t + p2));
+    };
+  };
   const sdCircle = (r) => (x, y) => Math.sqrt(x * x + y * y) - r;
   const sdBox = (hx, hy) => (x, y) => {
     const qx = Math.abs(x) - hx, qy = Math.abs(y) - hy;
     const ox = qx > 0 ? qx : 0, oy = qy > 0 ? qy : 0;
     return Math.sqrt(ox * ox + oy * oy) + Math.min(Math.max(qx, qy), 0);
   };
-  // Add a steel shape (signed distance function, rotated by `a` rad) centred at cx,cy.
-  Terrain.prototype.stamp = function (sd, cx, cy, a) {
+  // Add a solid shape (signed distance function, rotated by `a` rad) centred at cx,cy, of material m (steel by default).
+  Terrain.prototype.stamp = function (sd, cx, cy, a, m = 2) {
     const nw = this.nw, f = this.f, mat = this.mat;
     const ca = a ? Math.cos(a) : 1, sa = a ? Math.sin(a) : 0;
     const reach = 130;
@@ -411,7 +450,7 @@
       if (d > CELL * 2) continue;
       const v = clamp01(0.5 - d / (2 * CELL)), k = j * nw + i;
       if (v > f[k]) f[k] = v;
-      if (d <= 0.5) { mat[k] = 2; if (f[k] < 0.75) f[k] = 0.75; }
+      if (d <= 0.5 && mat[k] !== 2) { mat[k] = m; if (f[k] < 0.75) f[k] = 0.75; }
     }
   };
   // y of the first floor (solid with air above) below y0 in column x, or null.
@@ -533,7 +572,7 @@
         const dx = i * CELL - cx;
         const k = j * nw + i, m = this.mat[k];
         if (m === 2) continue; // steel
-        const v = 0.5 + (Math.sqrt(dx * dx + dy * dy) - (m === 1 ? r * 0.5 : r)) / (2 * CELL); // stone resists
+        const v = 0.5 + (Math.sqrt(dx * dx + dy * dy) - (m === 1 ? r * 0.5 : m === 3 ? r * 0.15 : r)) / (2 * CELL); // stone resists, rock barely chips
         if (v < f[k]) f[k] = v < 0 ? 0 : v;
       }
     }
@@ -925,8 +964,22 @@
     b.jumpLock = Math.max(0, b.jumpLock - dt);
     b.jumpQueued = Math.max(0, b.jumpQueued - dt);
     resolve(T, b, 0); // never start a step inside the terrain
-    const g = b.jumpLock <= 0 ? groundContact(T, b) : null;
+    // jetpack: input.jet = held; fuel 0..1 burns while thrusting, refuels on the ground (slowly in the air)
+    if (b.jetFuel === undefined) b.jetFuel = 1;
+    const jetting = !!input.jet && b.jetFuel > 0.01;
+    b.jetting = jetting;
+    const g = b.jumpLock <= 0 && !jetting ? groundContact(T, b) : null;
     b.grounded = !!g;
+    if (jetting) {
+      b.jetFuel = Math.max(0, b.jetFuel - dt / C.JET_TIME);
+      b.jetIdle = 0;
+      if (b.vy > -C.JET_UP) b.vy = Math.max(-C.JET_UP, b.vy - C.JET_ACC * dt);
+      if (dir && b.vx * dir < 260) b.vx += dir * 520 * dt;
+    } else {
+      b.jetIdle = (b.jetIdle || 0) + dt;
+      if (g) b.jetFuel = Math.min(1, b.jetFuel + dt / 1.2);
+      else if (b.jetIdle > 0.5) b.jetFuel = Math.min(1, b.jetFuel + dt / 8);
+    }
     // standing on a moving platform: ride along
     if (g && T.movers.length) {
       const mi = T.moverAt(b.x, b.y + R + 2, 2);
@@ -965,7 +1018,7 @@
       }
     } else if (attached) {
       b.vx += dir * 430 * dt;
-    } else if (dir && b.vx * dir < 150) {
+    } else if (!jetting && dir && b.vx * dir < 150) {
       b.vx += dir * 300 * dt;
     }
 

@@ -233,7 +233,7 @@
   // ------------------------------------------------------------------ audio
   // All synthesized, but from physical-sounding parts rather than plain oscillator beeps: filtered noise
   // bursts, pitch-dropping thumps (like a drum), inharmonic bell/metal partials, and a generated room reverb.
-  let actx = null, noiseBuf = null, master = null, humGain = null, humBands = null, sizzleGain = null, flameGain = null;
+  let actx = null, noiseBuf = null, master = null, humGain = null, humBands = null, sizzleGain = null, flameGain = null, jetGain = null;
   const BELL = [[1, 1], [2.76, 0.45], [5.4, 0.22], [8.93, 0.1]];
   const METAL = [[1, 1], [1.47, 0.6], [2.09, 0.45], [2.56, 0.3], [3.9, 0.15]];
   const GLASS = [[1, 1], [2.01, 0.3], [3.02, 0.12], [4.16, 0.06]];
@@ -283,6 +283,14 @@
       flameGain = actx.createGain(); flameGain.gain.value = 0;
       fr.connect(frl).connect(flameGain); fr.connect(frb).connect(frbg).connect(flameGain);
       flameGain.connect(master); fr.start();
+      // jetpack: hissing thrust over a low rumble
+      const jt = actx.createBufferSource(); jt.buffer = noiseBuf; jt.loop = true;
+      const jtb = actx.createBiquadFilter(); jtb.type = 'bandpass'; jtb.frequency.value = 1400; jtb.Q.value = 0.9;
+      const jtl = actx.createBiquadFilter(); jtl.type = 'lowpass'; jtl.frequency.value = 220; jtl.Q.value = 1.5;
+      const jtlg = actx.createGain(); jtlg.gain.value = 1.4;
+      jetGain = actx.createGain(); jetGain.gain.value = 0;
+      jt.connect(jtb).connect(jetGain); jt.connect(jtl).connect(jtlg).connect(jetGain);
+      jetGain.connect(master); jt.start();
       const sz = actx.createBufferSource(); sz.buffer = noiseBuf; sz.loop = true;
       const szf = actx.createBiquadFilter(); szf.type = 'highpass'; szf.frequency.value = 4500;
       sizzleGain = actx.createGain(); sizzleGain.gain.value = 0;
@@ -473,6 +481,13 @@
           else if (px === 15 || py === 15) { r *= 0.72; g *= 0.72; b *= 0.75; }
           if ((px === 3 || px === 12) && (py === 3 || py === 12)) { r = 210; g = 216; b = 226; }
           else if ((px === 4 || px === 13) && (py === 4 || py === 13)) { r = 60; g = 64; b = 72; }
+        } else if (m === 3) { // boulder: speckled granite with soft facets and a lit top
+          const fa = valueNoise(x / 7, y / 7, s + 401), fb = valueNoise(x / 19, y / 19, s + 402);
+          const v = 92 + fa * 34 + fb * 30 + n * 16 - n2 * 8 + (run <= 2 ? 34 : run <= 4 ? 14 : 0);
+          r = v * 1.04; g = v * 0.98; b = v * 0.93;
+          const fl = hash2(x, y, s + 403);
+          if (fl > 0.93) { r *= 0.45; g *= 0.45; b *= 0.48; } else if (fl < 0.05) { r = r * 0.5 + 115; g = g * 0.5 + 112; b = b * 0.5 + 108; }
+          if (Math.abs(valueNoise(x / 15, y / 15, s + 404) - 0.5) < 0.015) { r *= 0.6; g *= 0.6; b *= 0.6; }
         } else if (m === 1) { // stone: uneven bricks with mortar and bevels
           const row = Math.floor(y / 7), bw = 9 + Math.floor(hash2(row, 3, s) * 5);
           const off = Math.floor(hash2(row, 9, s) * bw), cx = Math.floor((x + off) / bw), bx = (x + off) % bw, by = y % 7;
@@ -685,6 +700,7 @@
       dir: (right ? 1 : 0) - (left ? 1 : 0),
       up: held('up'),
       down: held('down'),
+      jet: held('jet'),
     };
     const hooked = Phys.stepBody(terrain, me, input, dt);
     if (me.digging) {
@@ -770,7 +786,7 @@
 
   function sendState() {
     if (!me.alive) return;
-    net({ t: 's', x: r1(me.x), y: r1(me.y), vx: r1(me.vx), vy: r1(me.vy), a: Math.round(me.aim * 100) / 100, w: me.weapon, ch: me.charging ? Math.round(me.charge * 100) / 100 : 0, f: me.facing, r: Phys.ropeToNet(me), mx: Math.round(cam.x + mouse.x / zoom), my: Math.round(cam.y + mouse.y / zoom) });
+    net({ t: 's', x: r1(me.x), y: r1(me.y), vx: r1(me.vx), vy: r1(me.vy), a: Math.round(me.aim * 100) / 100, w: me.weapon, ch: me.charging ? Math.round(me.charge * 100) / 100 : 0, f: me.facing, r: Phys.ropeToNet(me), j: me.jetting ? 1 : 0, mx: Math.round(cam.x + mouse.x / zoom), my: Math.round(cam.y + mouse.y / zoom) });
   }
 
   function connect() {
@@ -820,7 +836,7 @@
         break;
       case 'spawn':
         me.x = m.x; me.y = m.y; me.vx = 0; me.vy = 0;
-        me.alive = true; me.hp = C.MAX_HP; me.drownSent = false;
+        me.alive = true; me.hp = C.MAX_HP; me.drownSent = false; me.jetFuel = 1; me.jetting = false;
         me.charging = false; me.charge = 0;
         resetRope();
         cam.x = me.x - W / zoom / 2; cam.y = me.y - H / zoom / 2;
@@ -955,7 +971,7 @@
       const wasDead = !r.alive;
       r.name = p.n; r.color = p.c; r.alive = !!p.al; r.hp = p.hp;
       r.tx = p.x; r.ty = p.y; r.tvx = p.vx; r.tvy = p.vy; r.t = nowT;
-      r.aim = p.a; r.weapon = p.w; r.charge = p.ch; r.facing = p.f; r.rope = p.r; r.kills = p.k; r.deaths = p.d; r.beam = p.lz; r.gems = p.gm || 0; r.flaming = !!p.fl; r.burning = !!p.bn;
+      r.aim = p.a; r.weapon = p.w; r.charge = p.ch; r.facing = p.f; r.rope = p.r; r.kills = p.k; r.deaths = p.d; r.beam = p.lz; r.gems = p.gm || 0; r.flaming = !!p.fl; r.jet = !!p.jt; r.burning = !!p.bn;
       r.team = p.tm ?? -1; r.armor = p.am || 0; r.bot = !!p.b;
       if (wasDead && r.alive) { r.x = p.x; r.y = p.y; }
     }
@@ -1203,6 +1219,27 @@
     if (me.alive && me.burning && Math.random() < dt * 10) noise(0.05, 0.03, 'highpass', 3000, 2000); // crackle
   }
 
+  // jetpack exhaust: flame + smoke puffs from the pack, and the thrust loop
+  let lastJetters = 0;
+  function updateJetFx(dt) {
+    let jetters = 0, loud = 0;
+    const emit = (x, y, facing, vx, vy) => {
+      jetters++; loud = Math.max(loud, volAt(x, y));
+      const nx = x - facing * 6, ny = y + 4;
+      const n = Math.floor(dt * 70 + Math.random());
+      for (let i = 0; i < n; i++) {
+        const life = rand(0.12, 0.22);
+        particles.push({ type: 'flame', small: true, x: nx + rand(-1.5, 1.5), y: ny, vx: vx * 0.3 + rand(-25, 25), vy: vy * 0.3 + rand(260, 360), life, max: life, size: 1.5, grav: 0 });
+      }
+      if (Math.random() < dt * 22) particles.push({ type: 'smoke', x: nx, y: ny + 8, vx: rand(-20, 20), vy: rand(60, 110), life: 0.6, max: 0.6, size: 3, grav: 0, color: '190,185,180' });
+    };
+    if (me.alive && me.jetting) emit(me.x, me.y, me.facing, me.vx, me.vy);
+    for (const r of remotes.values()) if (r.alive && r.jet) emit(r.x, r.y, r.facing, r.tvx || 0, 0);
+    if (jetters > lastJetters) noise(0.25 * loud, 0.12, 'lowpass', 900, 300); // ignition whump
+    lastJetters = jetters;
+    if (jetGain) jetGain.gain.setTargetAtTime(jetters ? 0.45 * loud : 0, actx.currentTime, 0.04);
+  }
+
   const LASER = WEAPONS.findIndex((w) => w.key === 'laser');
   const SNIPER = WEAPONS.findIndex((w) => w.key === 'sniper');
   let beams = [], lastBeamCount = 0;
@@ -1296,6 +1333,7 @@
     ['up', 'Climb rope up / jump', ['KeyW', 'ArrowUp']],
     ['down', 'Slide down the rope', ['KeyS', 'ArrowDown']],
     ['jump', 'Jump / let go of rope', ['Space']],
+    ['jet', 'Jetpack (hold)', ['ShiftLeft', 'KeyJ']],
     ['dig', 'Dig toward the cursor', ['KeyX', 'KeyF']],
     ['fire', 'Fire (hold to charge)', []],
     ['rope', 'Shoot / release rope', []],
@@ -1392,9 +1430,9 @@
   document.getElementById('m_import').onclick = () => importInto(matchForm);
   // movement key presets (everything else keeps its keys unless a preset key takes it)
   const PRESETS = {
-    wasd: { left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], jump: ['Space'], dig: ['KeyX', 'KeyF'], prev: ['KeyQ'], next: ['KeyE'] },
-    esdf: { left: ['KeyS', 'ArrowLeft'], right: ['KeyF', 'ArrowRight'], up: ['KeyE', 'ArrowUp'], down: ['KeyD', 'ArrowDown'], jump: ['Space'], dig: ['KeyA', 'KeyG'], prev: ['KeyW'], next: ['KeyR'] },
-    arrows: { left: ['ArrowLeft', null], right: ['ArrowRight', null], up: ['ArrowUp', null], down: ['ArrowDown', null], jump: ['Space', 'ShiftRight'], dig: ['Slash', 'ControlRight'], prev: ['Comma', null], next: ['Period', null] },
+    wasd: { left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'], up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], jump: ['Space'], jet: ['ShiftLeft', 'KeyJ'], dig: ['KeyX', 'KeyF'], prev: ['KeyQ'], next: ['KeyE'] },
+    esdf: { left: ['KeyS', 'ArrowLeft'], right: ['KeyF', 'ArrowRight'], up: ['KeyE', 'ArrowUp'], down: ['KeyD', 'ArrowDown'], jump: ['Space'], jet: ['ShiftLeft', 'KeyJ'], dig: ['KeyA', 'KeyG'], prev: ['KeyW'], next: ['KeyR'] },
+    arrows: { left: ['ArrowLeft', null], right: ['ArrowRight', null], up: ['ArrowUp', null], down: ['ArrowDown', null], jump: ['Space', 'ShiftRight'], jet: ['Enter', 'Quote'], dig: ['Slash', 'ControlRight'], prev: ['Comma', null], next: ['Period', null] },
   };
   function applyPreset(name) {
     const P = PRESETS[name], used = new Set(Object.values(P).flat().filter(Boolean));
@@ -1670,6 +1708,13 @@
       ctx.quadraticCurveTo(tail * 9, -4 + k * 2 + wob, tail * (13 + Math.min(4, Math.abs(vx) / 60)), -2 + k * 3 - wob);
       ctx.stroke();
     }
+    // jetpack on the back
+    ctx.fillStyle = '#5d6270';
+    ctx.fillRect(-facing * (R + 0.5) - 2.5, -4, 5, 9);
+    ctx.fillStyle = '#3a3e49';
+    ctx.fillRect(-facing * (R + 0.5) - 1.8, 5, 3.6, 2);
+    ctx.fillStyle = '#c94b3a';
+    ctx.fillRect(-facing * (R + 0.5) - 2.5, -3, 5, 1.5);
     // feet
     const step = Math.sin(walkPhase) * 2;
     ctx.fillStyle = '#1b1b22';
@@ -2104,6 +2149,11 @@
     if (me.armor > 0) { ctx.fillStyle = '#8fc0ff'; ctx.fillRect(px + 12, py + 42, (hpw * me.armor) / 100, 4); }
     ctx.fillStyle = '#fff'; ctx.font = '11px system-ui, sans-serif';
     ctx.fillText(`${Math.round(hp)} HP` + (me.armor > 0 ? ` · ${Math.round(me.armor)} armor` : ''), px + 12, py + 58);
+    // jetpack fuel (vertical gauge)
+    const jf = me.alive ? me.jetFuel ?? 1 : 0;
+    ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fillRect(px + 148, py + 28, 6, 32);
+    ctx.fillStyle = jf > 0.25 ? '#7fd6ff' : '#ff8a4a';
+    ctx.fillRect(px + 148, py + 28 + 32 * (1 - jf), 6, 32 * jf);
     ctx.fillStyle = '#b8afcf'; ctx.textAlign = 'right';
     ctx.fillText(`K ${me.kills}  D ${me.deaths}`, px + 152, py + 20); ctx.textAlign = 'left';
     for (let i = 0; i < WEAPONS.length; i++) {
@@ -2302,7 +2352,7 @@
     // help
     if (showHelp) {
       const k = keyLabel;
-      const lines = ['Mouse: aim', 'LMB: fire (hold = power)', 'RMB: shoot / release rope', `${k('left')} ${k('right')}: walk · swing`, `${k('up')} ${k('down')}: climb rope · jump`, `${k('jump')}: jump / let go`, `${k('dig')} / middle mouse: dig`, `${k('prev')} ${k('next')}, wheel: weapon`, `${k('botAdd')} ${k('botDel')}: add / remove bot`, `${k('keys')} / Esc: key config`, `${k('help')}: hide help`];
+      const lines = ['Mouse: aim', 'LMB: fire (hold = power)', 'RMB: shoot / release rope', `${k('left')} ${k('right')}: walk · swing`, `${k('up')} ${k('down')}: climb rope · jump`, `${k('jump')}: jump / let go`, `${k('jet')} (hold): jetpack`, `${k('dig')} / middle mouse: dig`, `${k('prev')} ${k('next')}, wheel: weapon`, `${k('botAdd')} ${k('botDel')}: add / remove bot`, `${k('keys')} / Esc: key config`, `${k('help')}: hide help`];
       const hw = 215, hh = lines.length * 16 + 14, hx = W - hw - 16, hy = H - hh - 16;
       ctx.globalAlpha = clamp(helpTimer, 0, 1);
       ctx.fillStyle = 'rgba(12,10,26,0.6)';
@@ -2356,6 +2406,7 @@
       updateProjs(dt);
       updateBeams(dt);
       updateFlameFx(dt);
+      updateJetFx(dt);
       updateParticles(dt);
       updateCamera(dt);
       sendAcc += dt;

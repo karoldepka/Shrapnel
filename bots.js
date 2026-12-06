@@ -30,9 +30,9 @@ const hot = (p, wi) => !!(p.locked && p.locked[wi]) || ((p.heat && p.heat[wi]) |
 // (only the first maxLen px are checked). Bots never try to dig through it.
 function steelOnLine(T, x0, y0, x1, y1, maxLen) {
   const d = Math.hypot(x1 - x0, y1 - y0);
-  if (d < 1) return T.matAt(x0, y0) === 2;
+  if (d < 1) return T.matAt(x0, y0) >= 2;
   const len = Math.min(d, maxLen || d);
-  for (let t = 0; t <= len; t += 5) if (T.matAt(x0 + ((x1 - x0) * t) / d, y0 + ((y1 - y0) * t) / d) === 2) return true;
+  for (let t = 0; t <= len; t += 5) if (T.matAt(x0 + ((x1 - x0) * t) / d, y0 + ((y1 - y0) * t) / d) >= 2) return true;
   return false;
 }
 const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
@@ -440,7 +440,7 @@ module.exports = function createBots(api) {
       ai.digT = Math.max(0, ai.digT - dt);
       // hit steel while digging: stop and get round it another way
       const da = ai.digToGoal && goal ? Math.atan2(goal.y - b.y, goal.x - b.x) : ai.digDir > 0 ? -0.2 : Math.PI + 0.2;
-      if (T.matAt(b.x + Math.cos(da) * (R + 6), b.y + Math.sin(da) * (R + 6)) === 2) { ai.digT = 0; b.jumpQueued = 0.15; }
+      if (T.matAt(b.x + Math.cos(da) * (R + 6), b.y + Math.sin(da) * (R + 6)) >= 2) { ai.digT = 0; b.jumpQueued = 0.15; }
     }
     if (ai.digT > 0) {
       if (!ai.pending) {
@@ -456,7 +456,14 @@ module.exports = function createBots(api) {
       }
     }
 
-    const input = { dir, up, down: false };
+    // jetpack: fly up to goals above (with hysteresis so the tank isn't sipped dry), and burn to save a fall into the water
+    let jet = false;
+    const fuel = b.jetFuel ?? 1;
+    if (goal && !p.digOn && b.rope.state === 0 && gdy < -50 && Math.abs(gdx) < 250 && (ai.jetting ? fuel > 0.05 : fuel > 0.5)) jet = true;
+    if (!jet && b.vy > 80 && b.rope.state !== 2 && fuel > 0.05 && deadlyBelow(T, b.x, b.y + 20)) jet = true;
+    ai.jetting = jet;
+    p.jet = jet;
+    const input = { dir, up, down: false, jet };
     Phys.stepBody(T, b, input, dt / 2);
     Phys.stepBody(T, b, input, dt / 2);
     if (p.digOn) Phys.digMove(T, b, p.aim, dt);

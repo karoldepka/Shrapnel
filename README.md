@@ -21,6 +21,7 @@ Open http://localhost:3000. Other players on your network join with the `network
 | A / D | Walk, or swing on the rope |
 | W / S | Climb up or down the rope (W jumps when on the ground) |
 | Space | Jump, or let go of the rope (you keep your momentum) |
+| Left Shift / J (hold) | Jetpack: fly up and steer. Burns fuel (gauge next to your HP), refuels fast on the ground and slowly in the air. Works on the rope too |
 | X (or F) / middle mouse | Dig toward the cursor. You push forward into the hole as you dig. |
 | 1–9, 0, Q/E, mouse wheel | Switch weapon (0 = the 10th, the rocket pod) |
 | B / N | Add / remove a bot |
@@ -50,11 +51,11 @@ Health crates parachute in now and then (+40 HP). Optional armor pickups (+50 ar
 
 Map styles: Sunset Meadows, Crystal Caverns, Red Canyon, Frozen Isles, Ashen Volcano, Overgrown Jungle, Desert Dunes and Sky Islands. Set `MAP_STYLE=caverns` (etc.) to always use one style when the settings say Random.
 
-Terrain comes in three materials: soil, stone (explosions only take half a bite out of it) and steel (indestructible). Steel shows up as boulders, walls, ramps and girders. Maps can also have moving steel platforms (lifts, sliders and swings hanging on ropes; you ride them and can hook your rope to them), an uneven destructible roof, and no water (a steel floor instead). If the ground your rope is hooked to gets blown away, the rope lets go.
+Terrain comes in four materials: soil, stone (explosions only take half a bite out of it), rock boulders (almost indestructible: a blast only chips them) and steel (indestructible). Boulders sit half-buried on the surface, sometimes in little piles, and a few are buried underground. Steel shows up as boulders, walls, ramps and girders. Maps can also have moving steel platforms (lifts, sliders and swings hanging on ropes; you ride them and can hook your rope to them), an uneven destructible roof, and no water (a steel floor instead). If the ground your rope is hooked to gets blown away, the rope lets go.
 
 **Settings**: the first player picks the match and map settings on the join screen (under "Match & map settings"). Anyone can change them in game from the Esc menu; changing the mode or a map setting starts a new round on a new map. Numeric settings have presets plus a "Custom…" entry for any value. Settings include:
 - Match: mode, time limit, crystals or captures to win, crystals lost on death, crystals on the map, respawn speed, crystals from the sky, crystal shield, friendly fire, health regen, armor pickups, name filter.
-- Map: style, land cover (% of the map that is land), land thickness, indestructible amount, water, roof, moving platforms.
+- Map: style, land cover (% of the map that is land), land thickness, indestructible amount, boulders, water, roof, moving platforms.
 
 "Export" saves the settings, bot setup and key bindings as a JSON file (and copies it to the clipboard); "Import" loads one. When the time runs out, the player with the most crystals (Harvester) or kills (Deathmatch), or the team with more captures, wins.
 

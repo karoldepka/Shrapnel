@@ -43,9 +43,9 @@ let seed, terrain, carves, style = -1, mapStart = Date.now();
 // change them from the in-game menu. Changing a `map` setting (mode, style, land...) starts a new round.
 let cfg = S.cleanSettings({});
 let mode = cfg.mode;
-const GEM_GRAB = 24;   // pickup distance from a player's centre
-const GEM_MAGNET = 52; // loose crystals closer than this fly to the player
-const BIG_GRAB = 36, BIG_MAGNET = 80; // big crystals are easier to grab
+const GEM_GRAB = 38;   // pickup distance from a player's centre
+const GEM_MAGNET = 100; // loose crystals closer than this fly to the player
+const BIG_GRAB = 56, BIG_MAGNET = 140; // big crystals are easier to grab
 let roundOverAt = 0;
 let roundStart = Date.now(), roundEndAt = 0;
 const TEAM_COLORS = ['#e8453c', '#3d8bfd'], TEAM_NAMES = ['Red', 'Blue'];
@@ -54,7 +54,7 @@ const flags = [];
 const armors = [];
 let nextArmorId = 1;
 
-const mapOpts = () => ({ cover: cfg.cover, land: cfg.land, hard: cfg.hard, water: cfg.water, roof: cfg.roof, movers: cfg.movers });
+const mapOpts = () => ({ cover: cfg.cover, land: cfg.land, hard: cfg.hard, water: cfg.water, roof: cfg.roof, movers: cfg.movers, rocks: cfg.rocks });
 function settingsInfo() {
   return { cfg, mode, target: cfg.target, timeLimit: cfg.time, loss: cfg.loss, endsIn: roundEndAt ? Math.max(0, roundEndAt - Date.now()) : 0, opts: mapOpts() };
 }
@@ -288,7 +288,7 @@ function placeSurfaceGem() {
 function placeBuriedGem() {
   for (let tries = 0; tries < 300; tries++) {
     const x = rand(150, C.MAP_W - 150), y = rand(110, Math.min(C.WATER_Y, C.MAP_H) - 30);
-    if (!terrain.solid(x, y) || terrain.matAt(x, y) === 2) continue; // never inside steel
+    if (!terrain.solid(x, y) || terrain.matAt(x, y) >= 2) continue; // never inside steel or boulders
     let air = false, buried = true;
     for (const [dx, dy] of DIRS8) {
       if (!terrain.solid(x + dx * 26, y + dy * 26)) air = true;
@@ -345,7 +345,7 @@ function updateGems(dt) {
       if (d < nd) { nd = d; near = p; }
     }
     if (near && nd > grab) {
-      const k = Math.min(1, (dt * 260) / nd);
+      const k = Math.min(1, (dt * 400) / nd);
       g.x += (near.x - g.x) * k; g.y += (near.y - g.y) * k; g.vx = 0; g.vy = 0;
     }
     for (const p of players.values()) {
@@ -886,7 +886,7 @@ function snapshot() {
     ps.push({
       id: p.id, n: p.name, c: p.color, al: p.alive ? 1 : 0, hp: Math.max(0, Math.round(p.hp)),
       x: r1(p.x), y: r1(p.y), vx: r1(p.vx), vy: r1(p.vy), a: r1(p.aim * 100) / 100, w: p.weapon,
-      ch: Math.round(p.charge * 100) / 100, f: p.facing, r: p.alive ? p.rope : null, k: p.kills, d: p.deaths, b: p.bot ? 1 : 0, gm: p.gems, lz: p.alive ? p.beam : null, ht: heatInfo(p), fl: p.alive && p.flameOn ? 1 : 0, fu: Math.round((p.fuel ?? 1) * 100) / 100, bn: p.alive && p.burnT > 0 ? 1 : 0, le: Math.round((p.laserEnergy ?? 1) * 100) / 100,
+      ch: Math.round(p.charge * 100) / 100, f: p.facing, r: p.alive ? p.rope : null, k: p.kills, d: p.deaths, b: p.bot ? 1 : 0, gm: p.gems, lz: p.alive ? p.beam : null, ht: heatInfo(p), fl: p.alive && p.flameOn ? 1 : 0, jt: p.alive && p.jet ? 1 : 0, fu: Math.round((p.fuel ?? 1) * 100) / 100, bn: p.alive && p.burnT > 0 ? 1 : 0, le: Math.round((p.laserEnergy ?? 1) * 100) / 100,
       tm: p.team, am: Math.round(p.armor || 0), st: p.streak || 0, cp: p.caps || 0,
     });
   }
@@ -1002,6 +1002,7 @@ wss.on('connection', (ws) => {
         p.facing = msg.f === -1 ? -1 : 1;
         if (isFinite(msg.mx) && isFinite(msg.my)) { p.cursorX = Number(msg.mx); p.cursorY = Number(msg.my); }
         p.rope = msg.r && typeof msg.r === 'object' ? sanitizeRope(msg.r) : null;
+        p.jet = !!msg.j;
         break;
       }
       case 'fire': handleFire(p, msg); break;
