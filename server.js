@@ -468,10 +468,15 @@ function broadcast(msg) {
 
 // ---------------------------------------------------------------- spawning
 // range: [xmin, xmax] to spawn in (teams spawn on their own side); base: a flag spot (no enemy check)
-function findSpawn(range, base) {
+// Respawns go as far as possible from everyone alive (teammates in CTF don't count), and away from
+// armed mines and fire. `base`: a CTF flag spot instead (lowest open floor).
+function findSpawn(range, base, who) {
   const R = C.PLAYER_R;
-  let best = null, bestScore = -1;
-  for (let attempt = 0; attempt < 60; attempt++) {
+  let best = null, bestScore = -1e9;
+  const others = [];
+  if (!base) for (const p of players.values()) if (p.alive && p !== who && !(mode === 'ctf' && who && p.team === who.team)) others.push(p);
+  const hazards = base ? [] : projectiles.filter((q) => q.type === 'mine' || q.type === 'spike' || q.type === 'dynamite').concat(fires);
+  for (let attempt = 0; attempt < 50; attempt++) {
     const x = range ? rand(range[0], range[1]) : rand(260, C.MAP_W - 260);
     const spots = [];
     for (let y = 40; y < Math.min(C.WATER_Y, C.MAP_H) - 40; y++) {
@@ -481,18 +486,24 @@ function findSpawn(range, base) {
       }
     }
     if (!spots.length) continue;
-    // bases prefer the lowest open floor (not the roof); players a random one
-    const y = base ? spots[spots.length - 1] : spots[(Math.random() * spots.length) | 0];
-    let minD = 1e9;
-    if (!base) for (const p of players.values()) if (p.alive) minD = Math.min(minD, Math.hypot(p.x - x, p.y - y));
-    const score = base ? y + Math.random() * 50 : Math.min(minD, 600) + Math.random() * 100;
-    if (score > bestScore) { bestScore = score; best = { x, y }; }
+    if (base) { // bases prefer the lowest open floor (not the roof)
+      const y = spots[spots.length - 1], score = y + Math.random() * 50;
+      if (score > bestScore) { bestScore = score; best = { x, y }; }
+      continue;
+    }
+    for (const y of spots) {
+      let minD = 3000;
+      for (const p of others) minD = Math.min(minD, Math.hypot(p.x - x, p.y - y));
+      let score = minD + Math.random() * 40;
+      for (const h of hazards) if (Math.hypot(h.x - x, h.y - y) < 90) score -= 400;
+      if (score > bestScore) { bestScore = score; best = { x, y }; }
+    }
   }
   return best || { x: C.MAP_W / 2, y: 100 };
 }
 
 function spawnPlayer(p) {
-  const s = findSpawn(mode === 'ctf' && p.team >= 0 ? (p.team === 0 ? [150, C.MAP_W * 0.3] : [C.MAP_W * 0.7, C.MAP_W - 150]) : null);
+  const s = findSpawn(mode === 'ctf' && p.team >= 0 ? (p.team === 0 ? [150, C.MAP_W * 0.3] : [C.MAP_W * 0.7, C.MAP_W - 150]) : null, false, p);
   p.x = s.x; p.y = s.y; p.vx = 0; p.vy = 0;
   p.hp = C.MAX_HP;
   p.alive = true;
@@ -500,6 +511,7 @@ function spawnPlayer(p) {
   p.lastHitBy = 0;
   p.spawnedAt = now();
   p.streak = 0;
+  p.bubbleUntil = 0; p.defOn = false; p.defEnergy = 1;
   if (p.bot) { p.body = Phys.newBody(s.x, s.y); p.ai.pending = null; p.charge = 0; }
   send(p, { t: 'spawn', x: s.x, y: s.y });
 }
@@ -513,6 +525,7 @@ function hurt(p, amount, attackerId, weapon) {
   const att = attackerId ? players.get(attackerId) : null;
   if (mode === 'ctf' && !cfg.ff && att && att !== p && att.team === p.team) return 0;
   if (att && att !== p && att.pw === 'od') amount *= 2; // Overdrive
+  if (bubbleOn(p)) amount *= 1 - WEAPONS[BUBBLE].absorb;
   if (mode === 'harvest' && cfg.shield && p.gems > 0) amount *= 1 - Math.min(0.6, (p.gems * cfg.shield) / 100);
   if (p.armor > 0) { const soak = Math.min(p.armor, amount * 0.6); p.armor -= soak; amount -= soak; }
   p.hp -= amount;
@@ -582,10 +595,12 @@ function explode(x, y, radius, damage, ownerId, weapon, kind) {
     const f = 1 - d / reach;
     let dmg = Math.round(damage * f);
     if (p.id === ownerId) dmg = Math.round(dmg * 0.6);
+    const shielded = dist > C.PLAYER_R + 4 && (bubbleOn(p) || deflects(p, x, y)); // a blast right on you gets through
+    if (shielded && !bubbleOn(p)) dmg = Math.round(dmg * 0.2);
     if (now() - p.spawnedAt < 1500) dmg = 0; // spawn protection
     if (mode === 'ctf' && !cfg.ff && owner && owner !== p && owner.team === p.team) dmg = 0;
     const nx = dist > 0.5 ? dx / dist : 0, ny = dist > 0.5 ? dy / dist : -1;
-    const kb = (120 + radius * 9) * f;
+    const kb = (120 + radius * 9) * f * (shielded ? 0.35 : 1);
     hits.push({ p, dmg, vx: nx * kb, vy: ny * kb - 80 * f });
   }
   broadcast({ t: 'boom', x, y, r: radius, k: kind || 0, h: hits.filter((h) => h.dmg > 0).map((h) => [h.p.id, h.dmg]) });
@@ -671,6 +686,8 @@ function handleFire(p, msg) {
   // cursor (airstrike / teleport target): sent with the shot, else the last one we heard
   const tx = isFinite(msg.mx) ? Number(msg.mx) : p.cursorX ?? ox, ty = isFinite(msg.my) ? Number(msg.my) : p.cursorY ?? oy;
   if (w.key === 'rail') { fireRail(p, w, sx, sy, dx, dy); return; }
+  if (w.key === 'bubble') { p.bubbleUntil = t + w.dur * 1000; broadcast({ t: 'fx', k: 'bubble', id: p.id, x: Math.round(p.x), y: Math.round(p.y) }); return; }
+  if (w.key === 'deflector') return; // held: see the 'shield' message
   if (w.key === 'tesla') { fireTesla(p, w, sx, sy, ang); return; }
   if (w.key === 'teleport') { teleport(p, w, tx, ty); return; }
   if (w.key === 'airstrike') {
@@ -728,11 +745,12 @@ function handleFire(p, msg) {
 // Railgun: pierces terrain (thin tunnel) and every player on the line; each one pierced softens the hit.
 function fireRail(p, w, sx, sy, dx, dy) {
   let ex = sx, ey = sy, mult = 1, lastHole = -99;
-  const holes = [], hitIds = new Set();
-  for (let t = 0; t <= w.range; t += 3) {
+  const holes = [], hitIds = new Set(), sh = shieldUsers();
+  rail: for (let t = 0; t <= w.range; t += 3) {
     const x = sx + dx * t, y = sy + dy * t;
     ex = x; ey = y;
     if (y > C.WATER_Y || x < -20 || x > C.MAP_W + 20 || y < -200) break;
+    for (const q of sh) if (q !== p && Math.hypot(q.x - x, q.y - y) < shieldR(q) && shieldBlocks(q, sx, sy)) { shieldHit(q, x, y, 0.25); break rail; }
     if (terrain.matAt(x, y) === 2 && terrain.solid(x, y)) break; // steel stops it
     if (barrels.length) { const bb = barrelAt(x, y, 2); if (bb) igniteBarrel(bb, p.id, 40); }
     if (terrain.solid(x, y)) { if (!holes.length) mult *= 0.6; if (t - lastHole >= 9 && holes.length < 60) { lastHole = t; holes.push([Math.round(x), Math.round(y)]); } } // through rock it loses punch
@@ -768,6 +786,13 @@ function fireTesla(p, w, sx, sy, ang) {
       if (d < bd && !terrain.raycast(fx, fy, q.x, q.y, 4, C.PLAYER_R + 1)) { bd = d; best = q; }
     }
     if (!best) break;
+    if (shieldBlocks(best, fx, fy)) { // the arc splashes on the shield
+      const d = Math.hypot(best.x - fx, best.y - fy) || 1, r = shieldR(best);
+      const hx = best.x - ((best.x - fx) / d) * r, hy = best.y - ((best.y - fy) / d) * r;
+      pts.push([Math.round(hx), Math.round(hy)]);
+      shieldHit(best, hx, hy, 0.15);
+      break;
+    }
     hit.add(best.id);
     pts.push([Math.round(best.x), Math.round(best.y)]);
     const d = now() - best.spawnedAt < 1500 ? 0 : Math.round(dmg);
@@ -800,6 +825,69 @@ function teleport(p, w, tx, ty) {
   send(p, { t: 'tp', x: tx, y: ty });
 }
 
+// ---------------------------------------------------------------- shields
+// Bubble: a sphere around the player for a few seconds (swallows shots, soaks damage).
+// Deflector: held; an arc on the aim side that bounces shots back and blocks blasts/beams from that side.
+const BUBBLE = WEAPONS.findIndex((w) => w.key === 'bubble');
+const DEFLECT = WEAPONS.findIndex((w) => w.key === 'deflector');
+const bubbleOn = (p) => p.alive && p.bubbleUntil > now();
+// Does p's deflector face a hit coming from (x, y)?
+function deflects(p, x, y) {
+  if (!p.alive || !p.defOn) return false;
+  let da = Math.atan2(y - p.y, x - p.x) - p.aim;
+  da = Math.atan2(Math.sin(da), Math.cos(da));
+  return Math.abs(da) < WEAPONS[DEFLECT].arc;
+}
+const shieldBlocks = (p, x, y) => bubbleOn(p) || deflects(p, x, y);
+const shieldR = (p) => (bubbleOn(p) ? WEAPONS[BUBBLE].radius : p.defOn ? WEAPONS[DEFLECT].radius : 0);
+function shieldUsers() {
+  const out = [];
+  for (const p of players.values()) if (p.alive && (p.defOn || p.bubbleUntil > now())) out.push(p);
+  return out;
+}
+// a hit on a shield: flash + sound, and the deflector pays some energy
+function shieldHit(p, x, y, cost) {
+  if (!bubbleOn(p) && p.defOn) { p.defEnergy = Math.max(0, p.defEnergy - cost); if (p.defEnergy <= 0) p.defOn = false; }
+  const t = now();
+  if (t - (p.shieldFxAt || 0) > 60) { p.shieldFxAt = t; broadcast({ t: 'fx', k: 'shieldhit', x: Math.round(x), y: Math.round(y), id: p.id, b: bubbleOn(p) ? 1 : 0 }); }
+}
+// A projectile reaching someone's shield: the bubble swallows it, the deflector bounces it back (it changes
+// hands, so a guided missile then follows the defender's cursor). Returns true if it was stopped/turned.
+function shieldProjectile(pr, nx, ny, shields) {
+  for (const q of shields) {
+    if (q.id === pr.owner) continue;
+    const dx = nx - q.x, dy = ny - q.y, d = Math.hypot(dx, dy), R = shieldR(q);
+    if (d > R || d < 0.5 || pr.vx * dx + pr.vy * dy >= 0) continue; // outside, or already on its way out
+    if (bubbleOn(q)) { pr.dead = true; shieldHit(q, nx, ny, 0); return true; }
+    if (!deflects(q, nx, ny)) continue;
+    // it flies off the way the shield points (where the defender aims), a bit faster
+    const ux = dx / d, uy = dy / d, sp = Math.min(1600, Math.hypot(pr.vx, pr.vy) * 1.1);
+    pr.vx = Math.cos(q.aim) * sp; pr.vy = Math.sin(q.aim) * sp;
+    pr.x = q.x + ux * (R + 1); pr.y = q.y + uy * (R + 1);
+    pr.owner = q.id; pr.age = Math.max(pr.age, 0.3);
+    if (pr.hit) pr.hit.clear();
+    shieldHit(q, nx, ny, WEAPONS[DEFLECT].cost);
+    broadcast({ t: 'fx', k: 'deflect', x: Math.round(nx), y: Math.round(ny) });
+    return true;
+  }
+  return false;
+}
+function updateShields(dt) {
+  const w = WEAPONS[DEFLECT];
+  for (const p of players.values()) {
+    if (p.defEnergy === undefined) p.defEnergy = 1;
+    if (!p.alive || p.weapon !== DEFLECT) p.defOn = false;
+    if (p.defOn) {
+      p.defIdle = 0;
+      p.defEnergy = Math.max(0, p.defEnergy - dt / w.duration);
+      if (p.defEnergy <= 0) p.defOn = false;
+    } else {
+      p.defIdle = (p.defIdle || 0) + dt;
+      if (p.defIdle > 0.5) p.defEnergy = Math.min(1, p.defEnergy + dt / w.recharge);
+    }
+  }
+}
+
 // ---------------------------------------------------------------- continuous laser
 const LASER = WEAPONS.findIndex((w) => w.key === 'laser');
 const MG = WEAPONS.findIndex((w) => w.key === 'mg');
@@ -814,7 +902,10 @@ function traceBeam(p, w) {
     if (terrain.solid(x, y)) return { x: ex, y: ey, wall: true, victim: null, dx, dy };
     if (y > C.WATER_Y) break;
     for (const q of players.values()) {
-      if (q !== p && q.alive && Math.hypot(q.x - x, q.y - y) < C.PLAYER_R + 1.5) return { x: ex, y: ey, wall: false, victim: q, dx, dy };
+      if (q === p || !q.alive) continue;
+      const d = Math.hypot(q.x - x, q.y - y);
+      if (d < shieldR(q) && shieldBlocks(q, p.x, p.y)) { if (Math.random() < 0.15) shieldHit(q, x, y, 0.012); return { x: ex, y: ey, wall: false, victim: null, dx, dy }; }
+      if (d < C.PLAYER_R + 1.5) return { x: ex, y: ey, wall: false, victim: q, dx, dy };
     }
   }
   return { x: ex, y: ey, wall: false, victim: null, dx, dy };
@@ -956,6 +1047,7 @@ function updateFlames(dt) {
     for (const v of players.values()) {
       if (!v.alive || v.id === f.owner || f.hit.has(v.id)) continue;
       if (Math.hypot(v.x - f.x, v.y - f.y) > reach) continue;
+      if (shieldBlocks(v, f.x - f.vx * 0.05, f.y - f.vy * 0.05)) { f.dead = true; break; }
       f.hit.add(v.id);
       v.flameDmg = (v.flameDmg || 0) + w.damage;
       v.flameBy = f.owner; v.flameW = 'flame';
@@ -1081,6 +1173,7 @@ function detonate(pr, victim) {
 }
 
 function updateProjectiles(dt) {
+  const shields = shieldUsers();
   for (const pr of projectiles) {
     if (pr.dead) continue;
     pr.age += dt;
@@ -1114,6 +1207,7 @@ function updateProjectiles(dt) {
     const sx = (pr.vx * dt) / steps, sy = (pr.vy * dt) / steps;
     for (let i = 0; i < steps; i++) {
       const nx = pr.x + sx, ny = pr.y + sy;
+      if (shields.length && shieldProjectile(pr, nx, ny, shields)) break;
       if (barrels.length && pr.type !== 'spike' && pr.age > 0.05) { // shooting a barrel sets it off
         const bb = barrelAt(nx, ny, 1);
         if (bb) {
@@ -1305,6 +1399,7 @@ function snapshot() {
       x: r1(p.x), y: r1(p.y), vx: r1(p.vx), vy: r1(p.vy), a: r1(p.aim * 100) / 100, w: p.weapon,
       ch: Math.round(p.charge * 100) / 100, f: p.facing, r: p.alive ? p.rope : null, k: p.kills, d: p.deaths, b: p.bot ? 1 : 0, gm: p.gems, lz: p.alive ? p.beam : null, ht: heatInfo(p), fl: p.alive && p.flameOn ? 1 : 0, jt: p.alive && p.jet ? 1 : 0, fu: Math.round((p.fuel ?? 1) * 100) / 100, bn: p.alive && p.burnT > 0 ? 1 : 0, le: Math.round((p.laserEnergy ?? 1) * 100) / 100,
       tm: p.team, am: Math.round(p.armor || 0), st: p.streak || 0, cp: p.caps || 0, pw: p.alive && p.pw ? p.pw : 0, pt: p.pw ? Math.max(0, Math.round((p.pwUntil - now()) / 100) / 10) : 0,
+      sb: bubbleOn(p) ? Math.round((p.bubbleUntil - now()) / 100) / 10 : 0, sd: p.alive && p.defOn ? 1 : 0, se: Math.round((p.defEnergy ?? 1) * 100) / 100,
     });
   }
   return {
@@ -1355,6 +1450,7 @@ const bots = createBots({
   gems: () => gems,
   armors: () => armors,
   powers: () => powers,
+  projectiles: () => projectiles,
   wind: () => wind,
   flags: () => flags,
   mode: () => mode,
@@ -1451,6 +1547,10 @@ wss.on('connection', (ws) => {
         if (msg.on && p.alive) p.weapon = FLAME; // the state update saying so may not have arrived yet
         p.flameOn = !!msg.on && p.alive && (p.fuel ?? 1) > 0.05;
         break;
+      case 'shield':
+        if (!msg.on) p.defOn = false;
+        else if (p.alive && (p.defEnergy ?? 1) > 0.1) { p.weapon = DEFLECT; p.defOn = true; }
+        break;
       case 'laser':
         if (!msg.on) p.laserOn = false;
         else if (p.alive && p.laserEnergy > 0.1) p.laserOn = true;
@@ -1499,6 +1599,7 @@ setInterval(() => {
   const bumped = terrain.stepMovers(dt);
   if (bumped) for (const i of bumped) { const m = terrain.movers[i]; broadcast({ t: 'fx', k: 'clank', x: m.x, y: m.y }); }
   bots.update(dt);
+  updateShields(dt);
   updateLasers(dt);
   updateHeat(dt);
   updateFires(dt);

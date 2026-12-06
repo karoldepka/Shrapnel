@@ -55,6 +55,8 @@ Open http://localhost:3000. Other players on your network join with the `network
 - **Ricochet**: a fast bolt that bounces off walls up to 5 times. It can hit you too.
 - **Hopper**: hops along the ground, popping at every bounce, with a bigger bang at the end.
 - **Caltrops**: a fan of spikes that settle on the ground and hurt whoever steps on them.
+- **Bubble shield**: a bubble around you for 4 s (15 s cooldown). It swallows every shot that reaches it and takes 80% off all other damage. It stays up when you switch to another weapon.
+- **Deflector**: hold the button to raise a curved shield on the side you aim at. Shots that hit it fly off the way you are aiming, a bit faster, and count as yours (a deflected guided missile follows your cursor). It also blocks blasts (80% less damage and much less knockback), laser beams, railgun slugs, tesla arcs and flames from that side. You can't fire while holding it, and it drains an energy bar (3.5 s full, recharges in 5 s; every deflection costs a little extra).
 
 Around the map:
 
@@ -63,12 +65,12 @@ Around the map:
 - **Wind** changes every round and pushes everything thrown or lobbed. The arrow under the minimap shows it; bots aim with it.
 - When a round is won, the last blasts hang in the air in slow motion.
 
-Health crates parachute in now and then (+40 HP). Optional armor pickups (+50 armor, absorbs 60% of damage) and health regeneration are match settings. Falling in the water (or lava) kills you. If someone hit you shortly before, the kill counts for them. You respawn after 1 s.
+Health crates parachute in now and then (+40 HP). Optional armor pickups (+50 armor, absorbs 60% of damage) and health regeneration are match settings. Falling in the water (or lava) kills you. If someone hit you shortly before, the kill counts for them. You respawn after 1 s, as far as possible from every other living player (in Capture the flag, from the enemy team, on your own side), and away from mines and fire.
 
 ## Modes and maps
 
 - **Deathmatch**: score by kills.
-- **Harvester**: crystals are buried in the terrain, lie loose on the ground, or fall from the sky (onto the roof, if the map has one). Dig, blast or laser them loose, then touch them to collect. With the Crystal magnet range setting (off by default) loose crystals near you fly into your hands, big ones from further away. A crystal buried just under the surface pops out when you stand next to it. Dying spills some of your crystals (a share like 50%, or a fixed number like 5): they scatter widely, twinkle gold and do not fly to anyone, so you have to go and touch each one; expect a fight over them. The first to reach the crystal target wins, and a new map starts. Everyone's crystal count shows above their head. Optionally, crystals give you a damage shield.
+- **Harvester**: crystals are buried in the terrain, lie loose on the ground, or fall from the sky (onto the roof, if the map has one). Dig, blast or laser them loose, then touch them to collect. With the Crystal magnet range setting (off by default) loose crystals near you fly into your hands, big ones from further away. A crystal buried just under the surface pops out when you stand next to it. Dying spills some of your crystals (a share like 50%, or a fixed number like 5): they scatter widely, twinkle gold and do not fly to anyone, so you have to go and touch each one; expect a fight over them. The first to reach the crystal target wins, and a new map starts. Big crystals (worth 3) have their own shape, a wide hexagonal cut with a flat top, so you can tell them from the small rhombus ones without relying on colour; on the minimap they are a plus sign. Everyone's crystal count shows above their head. Optionally, crystals give you a damage shield.
 - **Capture the flag**: two teams, Red and Blue, each with a flag at its base on its side of the map. Grab the enemy flag and touch your own flag at home with it to score. A dropped flag goes home when a teammate touches it, or by itself after 25 s. Friendly fire is off by default.
 
 Map styles: Sunset Meadows, Crystal Caverns, Red Canyon, Frozen Isles, Ashen Volcano, Overgrown Jungle, Desert Dunes and Sky Islands. Set `MAP_STYLE=caverns` (etc.) to always use one style when the settings say Random.
@@ -83,7 +85,7 @@ Terrain comes in four materials: soil, stone (explosions only take half a bite o
 
 ## Bots
 
-The first player to join chooses the mode, the bot count (0–50) and bot skill. In game, anyone can press B or N to add or remove a bot. The `BOTS` env var sets the default count. Bots run on the server with the same physics as players. They pick a weapon for the situation: shotgun, tesla or machine gun up close, laser, railgun or guided missile at long range with a clear line of sight, the railgun or drill missile straight through the ground, bouncing grenades or cluster bombs when the target is behind cover, and now and then a molotov or an airstrike. When stuck they teleport toward their goal. They aim artillery by simulating shots against the real terrain, swing on the rope, and dig for crystals in Harvester. In Capture the flag they attack, defend, escort and return flags. Many bots need CPU: the server logs `[perf]` lines when its 60 Hz tick gets slow.
+The first player to join chooses the mode, the bot count (0–50) and bot skill. In game, anyone can press B or N to add or remove a bot. The `BOTS` env var sets the default count. Bots run on the server with the same physics as players. They pick a weapon for the situation: shotgun, tesla or machine gun up close, laser, railgun or guided missile at long range with a clear line of sight, the railgun or drill missile straight through the ground, bouncing grenades or cluster bombs when the target is behind cover, and now and then a molotov or an airstrike. They pop a bubble shield when hurt in a fight and raise the deflector at shots coming straight at them. When stuck they teleport toward their goal. They aim artillery by simulating shots against the real terrain, swing on the rope, and dig for crystals in Harvester. In Capture the flag they attack, defend, escort and return flags. Many bots need CPU: the server logs `[perf]` lines when its 60 Hz tick gets slow.
 
 ## Docker
 

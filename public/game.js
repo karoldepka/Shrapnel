@@ -437,6 +437,9 @@
     miniboom(x, y) { const v = volAt(x, y); noise(v * 0.5, 0.25, 'lowpass', 3500, 120); thump(v * 0.3, 160, 50, 0.15); },
     head(x, y, mine) { const v = mine ? 0.9 : volAt(x, y); thump(v * 0.4, 220, 90, 0.08); noise(v * 0.3, 0.08, 'bandpass', 1800, 700, 3); if (mine) bell(0.25, 1046, 0.6, 0.05, GLASS); },
     clank(x, y) { const v = volAt(x, y); bell(v * 0.12, 210, 0.4, 0, METAL); noise(v * 0.4, 0.12, 'lowpass', 1400, 200, 1.2); },
+    shieldUp(x, y) { const v = volAt(x, y); noise(v * 0.18, 0.25, 'bandpass', 900, 2600, 3); bell(v * 0.06, 440, 0.3, 0, GLASS); },
+    bubble(x, y) { const v = volAt(x, y); noise(v * 0.25, 0.5, 'bandpass', 500, 1800, 2); bell(v * 0.1, 523, 1.1, 0, GLASS); bell(v * 0.08, 784, 1.1, 0.05, GLASS); },
+    shieldHit(x, y, bub) { const v = volAt(x, y); bell(v * 0.1, bub ? 988 : 1318, 0.25, 0, bub ? GLASS : METAL); noise(v * 0.2, 0.06, 'highpass', 3000, 1500); },
     armor(x, y) { const v = volAt(x, y); bell(v * 0.15, 660, 0.5, 0, METAL); noise(v * 0.25, 0.15, 'bandpass', 1200, 2400, 2); },
     // hit marker: a short dry tick, brighter for big hits, a deeper knock on a kill
     hitmark(d, kill) {
@@ -781,6 +784,7 @@
   }
   function stopLaser() {
     if (me.lasering) { me.lasering = false; net({ t: 'laser', on: 0 }); }
+    if (me.shielding) { me.shielding = false; net({ t: 'shield', on: 0 }); }
   }
   function selectWeapon(i) {
     i = ((i % WEAPONS.length) + WEAPONS.length) % WEAPONS.length;
@@ -796,6 +800,10 @@
     const w = WEAPONS[me.weapon];
     if (w.continuous) {
       if (me.laserEnergy > 0.1) { me.lasering = true; net({ t: 'laser', on: 1 }); }
+      return;
+    }
+    if (w.hold) { // deflector: up while the button is held
+      if ((me.defEnergy ?? 1) > 0.1) { me.shielding = true; net({ t: 'shield', on: 1 }); sfx.shieldUp(me.x, me.y); }
       return;
     }
     if (w.stream) { if ((me.fuel ?? 1) > 0.05) { me.flaming = true; net({ t: 'flame', on: 1 }); } return; }
@@ -1017,6 +1025,9 @@
         if (me.flaming && me.fuel <= 0) stopFlame();
         me.gems = p.gm || 0;
         if (me.lasering && p.le <= 0) stopLaser();
+        me.defEnergy = p.se ?? 1;
+        if (me.shielding && p.se <= 0) stopLaser();
+        me.bubble = p.sb || 0;
         if (!p.al && me.alive && time - me.deadAt > 0.5) { /* server says dead; kill msg will follow */ }
         continue;
       }
@@ -1027,7 +1038,7 @@
       r.name = p.n; r.color = p.c; r.alive = !!p.al; r.hp = p.hp;
       r.tx = p.x; r.ty = p.y; r.tvx = p.vx; r.tvy = p.vy; r.t = nowT;
       r.aim = p.a; r.weapon = p.w; r.charge = p.ch; r.facing = p.f; r.rope = p.r; r.kills = p.k; r.deaths = p.d; r.beam = p.lz; r.gems = p.gm || 0; r.flaming = !!p.fl; r.jet = !!p.jt; r.burning = !!p.bn;
-      r.team = p.tm ?? -1; r.armor = p.am || 0; r.bot = !!p.b; r.pw = p.pw || 0;
+      r.team = p.tm ?? -1; r.armor = p.am || 0; r.bot = !!p.b; r.pw = p.pw || 0; r.bubble = p.sb || 0; r.def = !!p.sd;
       if (wasDead && r.alive) { r.x = p.x; r.y = p.y; }
     }
     for (const id of remotes.keys()) if (!seen.has(id)) remotes.delete(id);
@@ -1149,6 +1160,18 @@
         break;
       }
       case 'fuse': noise(volAt(m.x, m.y) * 0.3, 0.25, 'highpass', 5000, 2500); break;
+      case 'bubble': {
+        sfx.bubble(m.x, m.y);
+        for (let i = 0; i < 18; i++) { const a = (i / 18) * TAU; particles.push({ type: 'spark', x: m.x + Math.cos(a) * 8, y: m.y + Math.sin(a) * 8, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, life: 0.3, max: 0.3, size: 1.5, grav: 0, color: '#9fe4ff' }); }
+        break;
+      }
+      case 'shieldhit':
+        sfx.shieldHit(m.x, m.y, m.b);
+        for (let i = 0; i < 5; i++) particles.push({ type: 'spark', x: m.x, y: m.y, vx: rand(-110, 110), vy: rand(-110, 110), life: 0.22, max: 0.22, size: 1.4, grav: 0, color: m.b ? '#9fe4ff' : '#ffe38a' });
+        break;
+      case 'deflect':
+        particles.push({ type: 'text', x: m.x, y: m.y - 10, vx: 0, vy: -50, life: 0.7, max: 0.7, text: 'DEFLECT', color: '#ffd66b', grav: 0 });
+        break;
       case 'clank':
         sfx.clank(m.x, m.y);
         for (let i = 0; i < 6; i++) particles.push({ type: 'spark', x: m.x + rand(-26, 26), y: m.y + rand(-4, 4), vx: rand(-90, 90), vy: rand(-110, 10), life: 0.3, max: 0.3, size: 1.5, grav: 0.6, color: '#ffe2a0' });
@@ -1372,6 +1395,15 @@
   }
 
   const LASER = WEAPONS.findIndex((w) => w.key === 'laser');
+  const BUBBLE_W = WEAPONS.findIndex((w) => w.key === 'bubble');
+  const DEFLECT_W = WEAPONS.findIndex((w) => w.key === 'deflector');
+  // does remote r's shield stop something coming from (fx, fy) at (x, y)?
+  const remoteShield = (r, x, y, fx, fy) => {
+    if (r.bubble) return Math.hypot(r.x - x, r.y - y) < WEAPONS[BUBBLE_W].radius;
+    if (!r.def || Math.hypot(r.x - x, r.y - y) > WEAPONS[DEFLECT_W].radius) return false;
+    let da = Math.atan2(fy - r.y, fx - r.x) - r.aim; da = Math.atan2(Math.sin(da), Math.cos(da));
+    return Math.abs(da) < WEAPONS[DEFLECT_W].arc;
+  };
   const TELEPORT = WEAPONS.findIndex((w) => w.key === 'teleport');
   const VORTEX = WEAPONS.findIndex((w) => w.key === 'vortex');
   const SNIPER = WEAPONS.findIndex((w) => w.key === 'sniper');
@@ -1382,7 +1414,7 @@
     for (let t = 0; t <= w.range; t += 2) {
       const x = sx + dx * t, y = sy + dy * t;
       if (terrain.solid(x, y) || y > C.WATER_Y) return { x1: sx, y1: sy, x2: x, y2: y, hit: true, color: me.color };
-      for (const r of remotes.values()) if (r.alive && Math.hypot(r.x - x, r.y - y) < R + 1.5) return { x1: sx, y1: sy, x2: x, y2: y, hit: true, color: me.color };
+      for (const r of remotes.values()) if (r.alive && (Math.hypot(r.x - x, r.y - y) < R + 1.5 || remoteShield(r, x, y, me.x, me.y))) return { x1: sx, y1: sy, x2: x, y2: y, hit: true, color: me.color };
     }
     return { x1: sx, y1: sy, x2: sx + dx * w.range, y2: sy + dy * w.range, hit: false, color: me.color };
   }
@@ -1887,6 +1919,15 @@
     } else if (key === 'hopper') {
       ctx.fillStyle = '#e07a1f'; ctx.beginPath(); ctx.arc(9, 0, 4, 0, TAU); ctx.fill();
       ctx.strokeStyle = '#5a2c08'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(5, 0); ctx.lineTo(13, 0); ctx.stroke();
+    } else if (key === 'bubble') { // emitter puck with a little bubble over it
+      ctx.fillStyle = '#4a5468'; ctx.fillRect(2, -2, 7, 4);
+      ctx.strokeStyle = 'rgba(140,220,255,0.95)'; ctx.lineWidth = 1.2;
+      ctx.beginPath(); ctx.arc(11, 0, 4.5, 0, TAU); ctx.stroke();
+      ctx.fillStyle = 'rgba(140,220,255,0.3)'; ctx.fill();
+    } else if (key === 'deflector') { // handle and a curved plate
+      ctx.fillStyle = '#4a5468'; ctx.fillRect(0, -1.2, 9, 2.4);
+      ctx.strokeStyle = '#ffd66b'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.arc(4, 0, 9, -0.9, 0.9); ctx.stroke(); ctx.lineCap = 'butt';
     } else if (key === 'caltrops') {
       ctx.strokeStyle = '#c9ced6'; ctx.lineWidth = 1.3;
       for (const [cx, cy] of [[6, 1], [11, -1], [12, 3]]) for (let k = 0; k < 3; k++) { const a = (k * TAU) / 3 + cx; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * 2.8, cy + Math.sin(a) * 2.8); ctx.stroke(); }
@@ -2027,6 +2068,37 @@
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(f.x, f.y - 8, 30, 0, TAU); ctx.fill();
       drawFlag(f.x, f.y, f.team, false);
     }
+  }
+  // Bubble shield: a shimmering sphere; it flickers in its last second
+  function drawBubble(x, y, left) {
+    const Rb = WEAPONS[BUBBLE_W].radius;
+    if (left < 1 && Math.floor(time * 14) % 2) return;
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const g = ctx.createRadialGradient(x - 6, y - 7, 2, x, y, Rb);
+    g.addColorStop(0, 'rgba(180,240,255,0.08)'); g.addColorStop(0.75, 'rgba(110,200,255,0.12)'); g.addColorStop(1, 'rgba(140,220,255,0.38)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y, Rb, 0, TAU); ctx.fill();
+    ctx.strokeStyle = `rgba(160,230,255,${0.55 + 0.2 * Math.sin(time * 7)})`; ctx.lineWidth = 1.3;
+    ctx.beginPath(); ctx.arc(x, y, Rb, 0, TAU); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.arc(x, y, Rb - 4, -2.5, -1.7); ctx.stroke(); // highlight
+    ctx.strokeStyle = 'rgba(160,230,255,0.25)'; ctx.lineWidth = 1;
+    for (let k = 0; k < 3; k++) { const a = time * 1.3 + (k * TAU) / 3; ctx.beginPath(); ctx.ellipse(x, y, Rb, Math.abs(Math.cos(a)) * Rb, 0, 0, TAU); ctx.stroke(); }
+    ctx.restore();
+  }
+  // Deflector: a bright curved plate on the aim side
+  function drawDeflector(x, y, aim) {
+    const w = WEAPONS[DEFLECT_W];
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(255,200,80,0.25)'; ctx.lineWidth = 7;
+    ctx.beginPath(); ctx.arc(x, y, w.radius, aim - w.arc, aim + w.arc); ctx.stroke();
+    ctx.strokeStyle = `rgba(255,230,140,${0.75 + 0.2 * Math.sin(time * 20)})`; ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.arc(x, y, w.radius, aim - w.arc, aim + w.arc); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(x, y, w.radius - 2.5, aim - w.arc * 0.7, aim + w.arc * 0.7); ctx.stroke();
+    ctx.restore();
   }
   function drawPowerAura(x, y, kind, vx) {
     if (kind === 'gh') return;
@@ -2246,21 +2318,34 @@
     }
     ctx.globalCompositeOperation = 'source-over';
     ctx.translate(0, g.embedded ? 0 : Math.sin(time * 3 + g.id) * 1.2);
-    // faceted crystal: four shaded facets around an off-centre apex, with a hard dark outline
-    const T = [0, -s], Rr = [s * 0.75, -s * 0.05], B = [0, s], L = [-s * 0.75, -s * 0.05], M = [-s * 0.12, -s * 0.22];
-    const facet = (p1, p2, col) => { ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(M[0], M[1]); ctx.lineTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.closePath(); ctx.fill(); };
+    // faceted crystal: shaded facets around an off-centre apex, with a hard dark outline. Small ones are a
+    // tall rhombus; big ones a wide hexagonal cut with a flat table on top, so the two read apart by
+    // shape alone (not only by colour)
+    const big = g.v >= 3;
+    const O = big
+      ? [[-s * 0.5, -s * 0.8], [s * 0.5, -s * 0.8], [s, -s * 0.15], [0, s * 0.95], [-s, -s * 0.15]]
+      : [[0, -s], [s * 0.75, -s * 0.05], [0, s], [-s * 0.75, -s * 0.05]];
+    const SH = big ? [P.light, P.mid, P.deep, P.dark, P.light] : [P.mid, P.deep, P.dark, P.light];
+    const M = big ? [-s * 0.1, -s * 0.3] : [-s * 0.12, -s * 0.22];
+    const outline = () => { ctx.beginPath(); ctx.moveTo(O[0][0], O[0][1]); for (let i = 1; i < O.length; i++) ctx.lineTo(O[i][0], O[i][1]); ctx.closePath(); };
     ctx.lineJoin = 'round';
     ctx.strokeStyle = P.line; ctx.lineWidth = 2.6;
-    ctx.beginPath(); ctx.moveTo(T[0], T[1]); ctx.lineTo(Rr[0], Rr[1]); ctx.lineTo(B[0], B[1]); ctx.lineTo(L[0], L[1]); ctx.closePath(); ctx.stroke();
-    facet(L, T, P.light);
-    facet(T, Rr, P.mid);
-    facet(L, B, P.dark);
-    facet(B, Rr, P.deep);
+    outline(); ctx.stroke();
+    for (let i = 0; i < O.length; i++) {
+      const p1 = O[i], p2 = O[(i + 1) % O.length];
+      ctx.fillStyle = SH[i]; ctx.beginPath(); ctx.moveTo(M[0], M[1]); ctx.lineTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.closePath(); ctx.fill();
+    }
+    if (big) { // the table: a flat bright top facet and a girdle line
+      ctx.fillStyle = P.light;
+      ctx.beginPath(); ctx.moveTo(-s * 0.5, -s * 0.8); ctx.lineTo(s * 0.5, -s * 0.8); ctx.lineTo(s * 0.32, -s * 0.42); ctx.lineTo(-s * 0.32, -s * 0.42); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(-s, -s * 0.15); ctx.lineTo(s, -s * 0.15); ctx.stroke();
+    }
     // moving glint sweeping across the gem every couple of seconds
     const sweep = ((time * 0.55 + g.id * 0.13) % 1.6) - 0.3;
     if (sweep >= 0 && sweep <= 1) {
       ctx.save();
-      ctx.beginPath(); ctx.moveTo(T[0], T[1]); ctx.lineTo(Rr[0], Rr[1]); ctx.lineTo(B[0], B[1]); ctx.lineTo(L[0], L[1]); ctx.closePath(); ctx.clip();
+      outline(); ctx.clip();
       const gx = -s + sweep * 2 * s;
       ctx.fillStyle = 'rgba(255,255,255,0.85)';
       ctx.beginPath(); ctx.moveTo(gx - s * 0.2, -s); ctx.lineTo(gx + s * 0.25, -s); ctx.lineTo(gx - s * 0.25, s); ctx.lineTo(gx - s * 0.7, s); ctx.closePath(); ctx.fill();
@@ -2399,6 +2484,8 @@
       if (!r.alive) continue;
       if (r.weapon === SNIPER && r.x > camX - 50 && r.x < camX + vw + 50 && r.y > camY - 50 && r.y < camY + vh + 50) drawSight(r.x, r.y, r.aim, false);
       if (r.pw) drawPowerAura(r.x, r.y, r.pw, r.tvx || 0);
+      if (r.bubble) drawBubble(r.x, r.y, r.bubble);
+      if (r.def) drawDeflector(r.x, r.y, r.aim);
       if (r.pw === 'gh') ctx.globalAlpha = 0.1 + 0.05 * Math.sin(time * 6);
       drawNinja(r.x, r.y, r.color, r.aim, r.facing, r.weapon, r.charge, r.walkPhase, r.tvx);
       ctx.globalAlpha = 1;
@@ -2407,6 +2494,8 @@
     if (me.alive) {
       if (me.weapon === SNIPER) drawSight(me.x, me.y, me.aim, true);
       if (me.pw) drawPowerAura(me.x, me.y, me.pw, me.vx);
+      if (me.bubble) drawBubble(me.x, me.y, me.bubble);
+      if (me.shielding && (me.defEnergy ?? 1) > 0) drawDeflector(me.x, me.y, me.aim);
       if (me.pw === 'gh') ctx.globalAlpha = 0.45;
       drawNinja(me.x, me.y, me.color, me.aim, me.facing, me.weapon, me.charging ? me.charge : 0, me.walkPhase, me.vx);
       ctx.globalAlpha = 1;
@@ -2525,6 +2614,8 @@
       if (WEAPONS[i].stream) bar(me.fuel ?? 1, (me.fuel ?? 1) < 0.1 ? '#ff5b4a' : '#ff9a3c');
       if (WEAPONS[i].mag) { const [h, lock] = heatOf(i); bar(h, lock ? (Math.floor(time * 8) % 2 ? '#ff5b4a' : '#7a1a12') : `rgb(255,${Math.round(210 - 150 * h)},${Math.round(90 - 60 * h)})`); }
       if (WEAPONS[i].continuous) bar(me.laserEnergy, me.laserEnergy < 0.1 ? '#ff5b4a' : '#5ff0ff');
+      if (WEAPONS[i].hold) bar(me.defEnergy ?? 1, (me.defEnergy ?? 1) < 0.1 ? '#ff5b4a' : '#ffd66b');
+      if (WEAPONS[i].key === 'bubble' && me.bubble) bar(me.bubble / WEAPONS[i].dur, '#9fe4ff');
       const cdf = WEAPONS[i].cooldown ? me.cd[i] / WEAPONS[i].cooldown : 0;
       if (cdf > 0) { ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(bx, by + SH * (1 - cdf), SW, SH * cdf); }
     }
@@ -2627,11 +2718,14 @@
     }
     // crystals: bright core with a black outline so they stand out on any terrain
     for (const g of gems.values()) {
-      const gx = Math.round(mx + g.x * k), gy = Math.round(my + g.y * k), s = g.v >= 3 ? 2 : 1.5;
-      ctx.fillStyle = '#000';
-      ctx.fillRect(gx - s - 1, gy - s - 1, s * 2 + 2, s * 2 + 2);
-      ctx.fillStyle = g.v >= 3 ? '#ff8cf7' : '#6ff4ff';
-      ctx.fillRect(gx - s, gy - s, s * 2, s * 2);
+      const gx = Math.round(mx + g.x * k), gy = Math.round(my + g.y * k);
+      if (g.v >= 3) { // big: a plus sign, so it differs by shape, not only colour
+        ctx.fillStyle = '#000'; ctx.fillRect(gx - 4, gy - 2, 8, 4); ctx.fillRect(gx - 2, gy - 4, 4, 8);
+        ctx.fillStyle = '#ff8cf7'; ctx.fillRect(gx - 3, gy - 1, 6, 2); ctx.fillRect(gx - 1, gy - 3, 2, 6);
+      } else {
+        ctx.fillStyle = '#000'; ctx.fillRect(gx - 2.5, gy - 2.5, 5, 5);
+        ctx.fillStyle = '#6ff4ff'; ctx.fillRect(gx - 1.5, gy - 1.5, 3, 3);
+      }
     }
 
     if (winBanner) {

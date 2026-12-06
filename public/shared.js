@@ -70,6 +70,12 @@
     { key: 'hopper', name: 'Hopper', charge: true, minSpeed: 200, maxSpeed: 700, cooldown: 2.4, radius: 16, damage: 18, hops: 5, finalRadius: 28, finalDamage: 34 },
     // a fan of spikes that bounce, settle and hurt whoever steps on them
     { key: 'caltrops', name: 'Caltrops', short: 'Spikes', charge: false, cooldown: 2.5, speed: 430, count: 12, damage: 9, life: 7 },
+    // a bubble around you for `dur` s: swallows incoming shots and takes `absorb` of all other damage.
+    // It stays up when you switch weapons
+    { key: 'bubble', name: 'Bubble Shield', short: 'Bubble', charge: false, cooldown: 15, dur: 4, radius: 23, absorb: 0.8 },
+    // held: a curved shield in front of you, turned with the mouse. Sends shots back the way you aim
+    // (they become yours) and blocks blasts, beams and slugs from that side. Drains energy (full = `duration` s)
+    { key: 'deflector', name: 'Deflector', short: 'Deflect', charge: false, hold: true, cooldown: 0, duration: 3.5, recharge: 5, arc: 1.05, radius: 20, cost: 0.06 },
   ];
 
   // ---------- deterministic noise ----------

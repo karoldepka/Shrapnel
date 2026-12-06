@@ -9,9 +9,9 @@ const R = C.PLAYER_R;
 const NAMES = ['Kenji', 'Hanzo', 'Mei', 'Akira', 'Yuki', 'Ronin', 'Kage', 'Sora', 'Riku', 'Nami', 'Taro', 'Hoshi'];
 const COLORS = ['#e74c3c', '#3498db', '#2ecc71', '#f1c40f', '#9b59b6', '#e67e22', '#1abc9c', '#ff6fb5', '#ecf0f1'];
 const DIFFICULTY = {
-  easy: { aimErr: 0.11, powErr: 0.1, react: [1.6, 2.6], accept: 1.4 },
-  normal: { aimErr: 0.05, powErr: 0.05, react: [0.9, 1.6], accept: 1 },
-  hard: { aimErr: 0.018, powErr: 0.02, react: [0.45, 0.9], accept: 0.8 },
+  easy: { aimErr: 0.11, powErr: 0.1, react: [1.6, 2.6], accept: 1.4, shield: 0.1 },
+  normal: { aimErr: 0.05, powErr: 0.05, react: [0.9, 1.6], accept: 1, shield: 0.3 },
+  hard: { aimErr: 0.018, powErr: 0.02, react: [0.45, 0.9], accept: 0.8, shield: 0.5 },
 };
 const MAX_BOTS = 50;
 
@@ -33,6 +33,8 @@ const AIRSTRIKE = WEAPONS.findIndex((w) => w.key === 'airstrike');
 const RICOCHET = WEAPONS.findIndex((w) => w.key === 'ricochet');
 const CALTROPS = WEAPONS.findIndex((w) => w.key === 'caltrops');
 const TELEPORT = WEAPONS.findIndex((w) => w.key === 'teleport');
+const BUBBLE = WEAPONS.findIndex((w) => w.key === 'bubble');
+const DEFLECT = WEAPONS.findIndex((w) => w.key === 'deflector');
 // steel (which stops railgun slugs and drills) between two points
 function steelBetween(T, x0, y0, x1, y1) {
   const d = Math.hypot(x1 - x0, y1 - y0);
@@ -336,7 +338,29 @@ module.exports = function createBots(api) {
     // ---- weapons
     p.digOn = false;
     p.flameOn = false;
-    if (ai.pending && ai.pending.w === LASER) {
+    p.defOn = false;
+    // shields: a bubble when hurt in a fight; the deflector raised at a shot coming straight at us
+    if (p.hp < 45 && tgt && tgt.alive && Math.hypot(tgt.x - b.x, tgt.y - b.y) < 420 && cdReady(p, BUBBLE) && Math.random() < dt * D.shield * 4) api.fire(p, { w: BUBBLE, a: 0, p: 1, x: b.x, y: b.y });
+    ai.scanT = (ai.scanT || 0) - dt;
+    if (ai.scanT <= 0 && !(ai.shieldT > 0)) {
+      ai.scanT = 0.1;
+      if ((p.defEnergy ?? 1) > 0.3 && !(p.bubbleUntil > Date.now())) {
+        for (const q of api.projectiles()) {
+          if (q.owner === p.id || q.stuck || q.att || q.dead || q.pulling) continue;
+          const dx = b.x - q.x, dy = b.y - q.y, d = Math.hypot(dx, dy), sp = Math.hypot(q.vx, q.vy);
+          if (d > 170 || d < 1 || sp < 150 || (q.vx * dx + q.vy * dy) / (sp * d) < 0.92) continue; // not heading at us
+          if (Math.random() < D.shield) { ai.shieldT = 0.55; ai.threat = q; }
+          break;
+        }
+      }
+    }
+    if (ai.shieldT > 0) {
+      ai.shieldT -= dt;
+      const q = ai.threat;
+      if (q && !q.dead) p.aim = Math.atan2(q.y - b.y, q.x - b.x);
+      p.weapon = DEFLECT; p.laserOn = false;
+      p.defOn = (p.defEnergy ?? 1) > 0.02;
+    } else if (ai.pending && ai.pending.w === LASER) {
       // continuous laser: sweep the beam over the target with a drifting aim error
       const pend = ai.pending;
       p.weapon = 5;
