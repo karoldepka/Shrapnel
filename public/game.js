@@ -106,21 +106,27 @@
     const wrap = document.createElement('div');
     const s = document.createElement('select');
     for (const [v, t] of choices) { const o = document.createElement('option'); o.value = String(v); o.textContent = t; s.appendChild(o); }
-    let inp = null;
+    let inp = null, lastPreset = choices.length ? String(choices[0][0]) : '';
+    const fmt = opts.fmt || String, parse = opts.parse || ((t) => t.trim());
     if (opts.num) {
       const o = document.createElement('option'); o.value = '__custom'; o.textContent = 'Custom…'; s.appendChild(o);
       inp = document.createElement('input'); inp.type = 'text'; inp.inputMode = 'decimal';
       inp.placeholder = opts.hint || `${opts.num[0]} – ${opts.num[1]}`;
       inp.style.cssText = 'display:none;margin-top:4px;padding:5px 7px;font-size:13px';
-      s.onchange = () => { inp.style.display = s.value === '__custom' ? '' : 'none'; if (s.value === '__custom') inp.focus(); if (opts.onchange) opts.onchange(); };
+      s.onchange = () => {
+        const custom = s.value === '__custom';
+        inp.style.display = custom ? '' : 'none';
+        if (custom) { inp.value = fmt(lastPreset); inp.focus(); inp.select(); } // start from the value that was picked
+        else lastPreset = s.value;
+        if (opts.onchange) opts.onchange();
+      };
     } else if (opts.onchange) s.onchange = opts.onchange;
     wrap.appendChild(s); if (inp) wrap.appendChild(inp);
-    const fmt = opts.fmt || String, parse = opts.parse || ((t) => t.trim());
     return {
       el: wrap,
       get: () => (s.value === '__custom' ? parse(inp.value) : s.value),
       set: (v) => {
-        if (choices.some((c) => String(c[0]) === String(v)) || !inp) { s.value = String(v); if (inp) inp.style.display = 'none'; }
+        if (choices.some((c) => String(c[0]) === String(v)) || !inp) { s.value = String(v); lastPreset = String(v); if (inp) inp.style.display = 'none'; }
         else { s.value = '__custom'; inp.value = fmt(v); inp.style.display = ''; }
       },
       get value() { return s.value === '__custom' ? parse(inp.value) : s.value; },
@@ -136,7 +142,10 @@
       const d = document.createElement('div');
       if (st.only) d.dataset.only = st.only;
       const l = document.createElement('label'); l.textContent = st.label; d.appendChild(l);
-      const ci = choiceInput(st.ch, { num: st.num, onchange: st.key === 'mode' ? () => sync() : null, fmt: st.key === 'loss' ? lossFmt : null, parse: st.key === 'loss' ? lossParse : null, hint: st.key === 'loss' ? 'e.g. 5 or 25%' : null });
+      // named presets also show their number, e.g. "Some (40%)"
+      const show = (v) => (st.key === 'loss' ? lossFmt(v) : String(v) + (st.unit || ''));
+      const ch = st.num ? st.ch.map(([v, t]) => [v, t.includes(show(v)) || t.startsWith('Auto') ? t : `${t} (${show(v)})`]) : st.ch;
+      const ci = choiceInput(ch, { num: st.num, onchange: st.key === 'mode' ? () => sync() : null, fmt: st.key === 'loss' ? lossFmt : null, parse: st.key === 'loss' ? lossParse : null, hint: st.key === 'loss' ? 'e.g. 5 or 25%' : null });
       d.appendChild(ci.el); el.appendChild(d); inputs[st.key] = ci;
     }
     sync = () => { for (const d of el.children) d.style.display = d.dataset.only && d.dataset.only !== inputs.mode.get() ? 'none' : ''; };
