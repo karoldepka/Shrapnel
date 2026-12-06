@@ -142,7 +142,7 @@
     { key: 'style', label: 'Map style', def: -1, map: true, ch: [[-1, 'Random']].concat(STYLES.map((st, i) => [i, st.name])) },
     { key: 'cover', label: 'Land cover (%)', def: 0, map: true, num: [0, 95], unit: '%', ch: [[0, 'Auto (per style)'], [15, '15%'], [25, '25%'], [35, '35%'], [50, '50%'], [65, '65%'], [80, '80%']] },
     { key: 'land', label: 'Land thickness', def: 0, map: true, num: [-5, 5], ch: [[-2, 'Very little'], [-1, 'Less'], [0, 'Normal'], [1, 'More'], [2, 'Lots']] },
-    { key: 'hard', label: 'Indestructible', def: 1, map: true, num: [0, 6], ch: [[0, 'None'], [1, 'Some'], [2, 'Lots'], [3, 'Fortress']] },
+    { key: 'hard', label: 'Brick & steel buildings', def: 1, map: true, num: [0, 6], ch: [[0, 'None'], [1, 'Some'], [2, 'Lots'], [3, 'Fortress']] },
     { key: 'rocks', label: 'Boulders', def: 1, map: true, num: [0, 6], ch: [[0, 'None'], [1, 'Some'], [2, 'Lots']] },
     { key: 'water', label: 'Water', def: 1, map: true, ch: [[1, 'On'], [0, 'Off (solid floor)']] },
     { key: 'roof', label: 'Roof', def: 0, map: true, num: [0, 5], ch: [[0, 'Off'], [1, 'Thin'], [2, 'Thick']] },
@@ -413,7 +413,8 @@
     this.addBoulders();
     if (!o.hard) return;
     const rnd = mulberry32((this.seed ^ 0x5eed1e) >>> 0);
-    const count = Math.round(o.hard * 7);
+    this.addStructures(rnd, Math.round(o.hard * 3));
+    const count = Math.round(o.hard * 4);
     for (let n = 0; n < count; n++) {
       const x = 160 + rnd() * (this.w - 320);
       const top = this.surfaceBelow(x, o.roof ? 170 : 90);
@@ -429,6 +430,81 @@
       else { const len = 40 + rnd() * 45; this.stamp(sdBox(len, 5), x, top - 70 - rnd() * 70, 0); }
     }
   };
+  // Buildings out of bricks (stone, material 1) and steel (2), with hollow rooms, doors and firing slits:
+  // bunkers, watchtowers, pillboxes, gated walls, floating platforms with cover, and brick stairs.
+  Terrain.prototype.addStructures = function (rnd, count) {
+    const o = this.opts, placed = [];
+    const brick = (sd, x, y, a) => this.stamp(sd, x, y, a || 0, 1);
+    const steel = (sd, x, y, a) => this.stamp(sd, x, y, a || 0, 2);
+    const air = (sd, x, y, a) => this.stampAir(sd, x, y, a || 0);
+    for (let n = 0, tries = 0; n < count && tries < count * 12; tries++) {
+      const x = 180 + rnd() * (this.w - 360);
+      if (placed.some((px) => Math.abs(px - x) < 190)) continue;
+      const top = this.surfaceBelow(x, o.roof ? 170 : 90);
+      const kind = (rnd() * 6) | 0;
+      if (top === null || kind === 4) { // floating platform: a steel deck with brick parapets and a little brick hut for cover
+        const y = top === null ? 220 + rnd() * 420 : Math.max(160, top - 150 - rnd() * 120);
+        if (this.value(x, y) >= 0.5 || this.value(x, y - 40) >= 0.5) continue;
+        steel(sdBox(62, 4), x, y);
+        brick(sdBox(4, 10), x - 58, y - 13); brick(sdBox(4, 10), x + 58, y - 13);
+        brick(sdBox(15, 12), x, y - 15); air(sdBox(10, 7), x, y - 14);
+        air(sdBox(16, 4), x, y - 12); // a slit straight through the hut
+        steel(sdBox(18, 3), x, y - 29);
+      } else if (top > (o.water ? C.WATER_Y : this.h) - 80) continue;
+      else if (kind === 0) { // bunker: brick box sunk into the ground, steel roof and floor, a door and a slit
+        const hw = 48 + rnd() * 14, hh = 26, cy = top - hh + 8, side = rnd() < 0.5 ? -1 : 1;
+        brick(sdBox(hw, hh), x, cy);
+        air(sdBox(hw - 8, hh - 8), x, cy - 1);
+        steel(sdBox(hw + 6, 4), x, cy - hh - 1);
+        steel(sdBox(hw - 8, 2.5), x, cy + hh - 9);
+        air(sdBox(8, 10), x + side * (hw - 3), cy + hh - 21); // door
+        air(sdBox(7, 2.5), x - side * (hw - 3), cy - 6); // firing slit
+      } else if (kind === 1) { // watchtower: steel legs, a brick cabin with windows and a steel roof
+        const H = 90 + rnd() * 50, py = top - H;
+        steel(sdBox(3, H / 2 + 4), x - 24, top - H / 2); steel(sdBox(3, H / 2 + 4), x + 24, top - H / 2);
+        steel(sdBox(36, 4), x, py);
+        brick(sdBox(32, 18), x, py - 21); air(sdBox(26, 13), x, py - 21);
+        air(sdBox(8, 5), x - 30, py - 22); air(sdBox(8, 5), x + 30, py - 22); // windows
+        steel(sdBox(38, 3), x, py - 41);
+        steel(sdBox(18, 2.5), x, py + H * 0.5, 0.0); // cross beam between the legs
+      } else if (kind === 2) { // pillbox: brick dome on a steel base with a wide slit
+        const r = 32 + rnd() * 6, side = rnd() < 0.5 ? -1 : 1;
+        brick(sdCircle(r), x, top + 4);
+        air(sdCircle(r - 9), x, top - 6);
+        steel(sdBox(r + 4, 4), x, top + 6);
+        air(sdBox(9, 3.5), x + side * (r - 5), top - 14, side * 0.25);
+        air(sdBox(9, 3.5), x - side * (r - 5), top - 14, -side * 0.25);
+      } else if (kind === 3) { // gated wall: tall brick wall, steel cap with crenellations, a gate at the bottom
+        const H = 70 + rnd() * 40;
+        brick(sdBox(11, H / 2), x, top - H / 2 + 6);
+        steel(sdBox(16, 4), x, top - H + 4);
+        for (const dx of [-12, 0, 12]) brick(sdBox(3.5, 5), x + dx, top - H - 4);
+        air(sdBox(14, 11), x, top - 9); // gate
+        steel(sdBox(14, 3), x, top - 22);
+      } else { // brick stairs up to a steel landing
+        const dir = rnd() < 0.5 ? -1 : 1, steps = 4 + ((rnd() * 3) | 0);
+        for (let k = 0; k < steps; k++) brick(sdBox(10, (k + 1) * 6.5), x + dir * k * 20, top - (k + 1) * 6.5 + 6);
+        steel(sdBox(16, 3.5), x + dir * steps * 20, top - steps * 13 + 4);
+      }
+      placed.push(x);
+      n++;
+    }
+  };
+  // Cut a solid shape out (for the rooms and openings of buildings).
+  Terrain.prototype.stampAir = function (sd, cx, cy, a) {
+    const nw = this.nw, f = this.f;
+    const ca = a ? Math.cos(a) : 1, sa = a ? Math.sin(a) : 0, reach = 80;
+    const i0 = Math.max(0, Math.floor((cx - reach) / CELL)), i1 = Math.min(nw - 1, Math.ceil((cx + reach) / CELL));
+    const j0 = Math.max(0, Math.floor((cy - reach) / CELL)), j1 = Math.min(this.nh - 1, Math.ceil((cy + reach) / CELL));
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const dx = i * CELL - cx, dy = j * CELL - cy;
+      const d = sd(dx * ca + dy * sa, -dx * sa + dy * ca);
+      if (d > CELL * 2) continue;
+      const v = clamp01(0.5 + d / (2 * CELL)), k = j * nw + i;
+      if (v < f[k]) f[k] = v;
+    }
+  };
+
   // Boulders: lumpy rock (material 3) that explosions only chip. Half-buried on the surface (sometimes in
   // little piles) and a few embedded underground.
   Terrain.prototype.addBoulders = function () {
@@ -504,9 +580,9 @@
     if (!n) return;
     const rnd = mulberry32((this.seed ^ 0xa11ce) >>> 0);
     const free = (x, y, r) => { for (let a = 0; a < 8; a++) { const ang = a * 0.785; if (this.value(x + Math.cos(ang) * r, y + Math.sin(ang) * r) >= 0.5) return false; } return this.value(x, y) < 0.5; };
-    for (let tries = 0; tries < 300 && this.movers.length < n; tries++) {
-      const x = 220 + rnd() * (this.w - 440), y = 230 + rnd() * 650, kind = this.movers.length % 3;
-      if (!free(x, y, 46)) continue;
+    for (let tries = 0; tries < 400 && this.movers.length < n; tries++) {
+      const x = 220 + rnd() * (this.w - 440), y = 230 + rnd() * 650, kind = this.movers.length % 4;
+      if (!free(x, y, kind === 3 ? 72 : 46)) continue;
       if (this.movers.some((m) => Math.hypot(m.cx - x, m.cy - y) < 260)) continue;
       const per = 3.5 + rnd() * 3, ph = rnd() * 6.283;
       if (kind === 0) { // swing: platform hanging on two ropes from the ceiling (or the sky)
@@ -520,14 +596,22 @@
         let y0 = y; while (y0 > y - 260 && free(x, y0 - 30, 30)) y0 -= 6;
         if (y1 - y0 < 120) continue;
         this.movers.push({ type: 'lift', cx: x, cy: y, x0: x, y0: y0 + 10, x1: x, y1: y1 - 10, per, ph, w: 30, h: 5 });
-      } else { // slider: back and forth sideways
+      } else if (kind === 2) { // slider: back and forth sideways
         let x1 = x; while (x1 < x + 300 && free(x1 + 40, y, 30)) x1 += 6;
         let x0 = x; while (x0 > x - 300 && free(x0 - 40, y, 30)) x0 -= 6;
         if (x1 - x0 < 140) continue;
         this.movers.push({ type: 'slide', cx: x, cy: y, x0, y0: y, x1, y1: y, per, ph, w: 32, h: 5 });
+      } else { // moving bunker: a steel box with a roof and low doors on both sides, sliding (or lifting)
+        let x1 = x; while (x1 < x + 340 && free(x1 + 60, y, 34)) x1 += 6;
+        let x0 = x; while (x0 > x - 340 && free(x0 - 60, y, 34)) x0 -= 6;
+        const parts = [[0, 18, 46, 4], [0, -20, 50, 4], [-44, -10, 3, 7], [44, -10, 3, 7]];
+        if (x1 - x0 >= 160) { this.movers.push({ type: 'slide', bunker: true, cx: x, cy: y, x0, y0: y, x1, y1: y, per: per * 1.6, ph, w: 50, h: 24, parts }); continue; }
+        let y1 = y; while (y1 < y + 260 && free(x, y1 + 40, 56)) y1 += 6;
+        let y0 = y; while (y0 > y - 260 && free(x, y0 - 40, 56)) y0 -= 6;
+        if (y1 - y0 >= 120) this.movers.push({ type: 'lift', bunker: true, cx: x, cy: y, x0: x, y0: y0 + 10, x1: x, y1: y1 - 10, per: per * 1.6, ph, w: 50, h: 24, parts });
       }
     }
-    for (const m of this.movers) { m.x = m.cx; m.y = m.cy; m.vx = 0; m.vy = 0; }
+    for (const m of this.movers) { m.x = m.cx; m.y = m.cy; m.vx = 0; m.vy = 0; if (!m.parts) m.parts = [[0, 0, m.w, m.h]]; }
     this.setTime(0);
   };
   const TAU2 = Math.PI * 2;
@@ -549,7 +633,8 @@
       const px = x + (m.w * i) / 3;
       if (this.value(px, y - m.h) >= 0.5 || this.value(px, y + m.h) >= 0.5) return true;
     }
-    return this.value(x - m.w, y) >= 0.5 || this.value(x + m.w, y) >= 0.5;
+    for (let j = -2; j <= 2; j++) if (this.value(x - m.w, y + (m.h * j) / 2) >= 0.5 || this.value(x + m.w, y + (m.h * j) / 2) >= 0.5) return true;
+    return false;
   };
   // Advance the platforms; one that would run into the terrain stops and turns back.
   // Returns the indices of platforms that bumped this step.
@@ -585,13 +670,22 @@
     }
   };
   // Index of the moving platform at (x, y) (within pad px), or -1.
+  // Platforms are made of boxes (`parts`: [dx, dy, halfW, halfH] from the centre); a bunker has several.
   Terrain.prototype.moverAt = function (x, y, pad) {
+    return this.moverPartAt(x, y, pad) ? this.lastMover : -1;
+  };
+  // The box of a moving platform at (x, y) as [cx, cy, halfW, halfH] in world space, or null.
+  Terrain.prototype.moverPartAt = function (x, y, pad) {
     pad = pad || 0;
     for (let i = 0; i < this.movers.length; i++) {
       const m = this.movers[i];
-      if (Math.abs(x - m.x) <= m.w + pad && Math.abs(y - m.y) <= m.h + pad) return i;
+      if (Math.abs(x - m.x) > m.w + pad || Math.abs(y - m.y) > m.h + pad) continue;
+      for (const p of m.parts) {
+        const cx = m.x + p[0], cy = m.y + p[1];
+        if (Math.abs(x - cx) <= p[2] + pad && Math.abs(y - cy) <= p[3] + pad) { this.lastMover = i; return [cx, cy, p[2], p[3]]; }
+      }
     }
-    return -1;
+    return null;
   };
 
 
@@ -751,8 +845,8 @@
   // Surface normal (pointing out of the terrain) from the field gradient.
   Terrain.prototype.normalAt = function (x, y) {
     if (this.movers.length) {
-      const mi = this.moverAt(x, y, 3);
-      if (mi >= 0) { const m = this.movers[mi], qx = (x - m.x) / m.w, qy = (y - m.y) / m.h; return Math.abs(qx) * m.w - m.w > Math.abs(qy) * m.h - m.h ? { x: Math.sign(qx) || 1, y: 0 } : { x: 0, y: Math.sign(qy) || -1 }; }
+      const p = this.moverPartAt(x, y, 3);
+      if (p) { const qx = (x - p[0]) / p[2], qy = (y - p[1]) / p[3]; return Math.abs(qx) * p[2] - p[2] > Math.abs(qy) * p[3] - p[3] ? { x: Math.sign(qx) || 1, y: 0 } : { x: 0, y: Math.sign(qy) || -1 }; }
     }
     for (let h = 1.5; h <= 12; h *= 2) {
       const gx = this.value(x + h, y) - this.value(x - h, y);
@@ -772,15 +866,19 @@
     if (!this.movers.length) return c;
     let best = c;
     for (const m of this.movers) {
-      const qx = Math.max(m.x - m.w, Math.min(m.x + m.w, x)), qy = Math.max(m.y - m.h, Math.min(m.y + m.h, y));
-      const dx = x - qx, dy = y - qy, d = Math.sqrt(dx * dx + dy * dy);
-      let mc = null;
-      if (d > 1e-6) { if (d < r) mc = { nx: dx / d, ny: dy / d, depth: r - d }; }
-      else { // centre inside the box: push out the nearest side
-        const px = m.w - Math.abs(x - m.x), py = m.h - Math.abs(y - m.y);
-        mc = px < py ? { nx: Math.sign(x - m.x) || 1, ny: 0, depth: px + r } : { nx: 0, ny: Math.sign(y - m.y) || -1, depth: py + r };
+      if (Math.abs(x - m.x) > m.w + r || Math.abs(y - m.y) > m.h + r) continue;
+      for (const p of m.parts) {
+        const bx = m.x + p[0], by = m.y + p[1], bw = p[2], bh = p[3];
+        const qx = Math.max(bx - bw, Math.min(bx + bw, x)), qy = Math.max(by - bh, Math.min(by + bh, y));
+        const dx = x - qx, dy = y - qy, d = Math.sqrt(dx * dx + dy * dy);
+        let mc = null;
+        if (d > 1e-6) { if (d < r) mc = { nx: dx / d, ny: dy / d, depth: r - d }; }
+        else { // centre inside the box: push out the nearest side
+          const px = bw - Math.abs(x - bx), py = bh - Math.abs(y - by);
+          mc = px < py ? { nx: Math.sign(x - bx) || 1, ny: 0, depth: px + r } : { nx: 0, ny: Math.sign(y - by) || -1, depth: py + r };
+        }
+        if (mc && (!best || mc.depth > best.depth)) best = mc;
       }
-      if (mc && (!best || mc.depth > best.depth)) best = mc;
     }
     return best;
   };

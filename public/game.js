@@ -651,15 +651,23 @@
         ctx.beginPath(); ctx.moveTo(m.x0, m.y0); ctx.lineTo(m.x1, m.y1); ctx.stroke();
         ctx.setLineDash([]);
       }
-      const x = m.x - m.w, y = m.y - m.h, w = m.w * 2, h = m.h * 2;
-      ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(x + 1.5, y + 2, w, h);
-      ctx.fillStyle = '#8e98a6'; ctx.fillRect(x, y, w, h);
-      ctx.fillStyle = '#d3dbe6'; ctx.fillRect(x, y, w, 1.5);
-      ctx.fillStyle = '#4b535f'; ctx.fillRect(x, y + h - 1.5, w, 1.5);
-      ctx.fillStyle = '#f0c040';
-      for (let k = 4; k < w - 4; k += 8) ctx.fillRect(x + k, y + h * 0.45, 4, 1.2); // hazard stripes
-      ctx.fillStyle = '#2d333b';
-      ctx.fillRect(x + 2, y + 3, 1.4, 1.4); ctx.fillRect(x + w - 3.4, y + 3, 1.4, 1.4);
+      if (m.bunker) { // dark cabin behind the walls, so the bunker reads as a room you can get into
+        ctx.fillStyle = 'rgba(18,22,30,0.7)'; ctx.fillRect(m.x - 41, m.y - 16, 82, 30);
+        ctx.fillStyle = 'rgba(255,200,80,0.25)'; ctx.fillRect(m.x - 2, m.y - 15, 4, 3); // cabin lamp
+      }
+      for (const p of m.parts) {
+        const x = m.x + p[0] - p[2], y = m.y + p[1] - p[3], w = p[2] * 2, h = p[3] * 2;
+        ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.fillRect(x + 1.5, y + 2, w, h);
+        ctx.fillStyle = '#8e98a6'; ctx.fillRect(x, y, w, h);
+        ctx.fillStyle = '#d3dbe6'; ctx.fillRect(x, y, w, 1.5);
+        ctx.fillStyle = '#4b535f'; ctx.fillRect(x, y + h - 1.5, w, 1.5);
+        if (w > 20) {
+          ctx.fillStyle = '#f0c040';
+          for (let k = 4; k < w - 4; k += 8) ctx.fillRect(x + k, y + h * 0.45, 4, 1.2); // hazard stripes
+          ctx.fillStyle = '#2d333b';
+          ctx.fillRect(x + 2, y + 3, 1.4, 1.4); ctx.fillRect(x + w - 3.4, y + 3, 1.4, 1.4);
+        }
+      }
     }
   }
 

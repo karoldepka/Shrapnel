@@ -263,6 +263,12 @@ const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, 
 // the rest lie loose on a floor (a surface or a cave floor), the others are buried.
 function placeGem(initial) {
   if (Math.random() * 100 < cfg.rain) { rainGem(initial); return; }
+  if (terrain.movers.length && Math.random() < 0.15) { // a crystal riding a moving platform (in bunkers, on the floor inside)
+    const m = terrain.movers[(Math.random() * terrain.movers.length) | 0];
+    const floor = m.bunker ? m.parts[0] : m.parts[0];
+    gems.push({ id: nextGemId++, x: m.x + rand(-floor[2] + 8, floor[2] - 8), y: m.y + floor[1] - floor[3] - 4, vx: 0, vy: 0, v: Math.random() < 0.35 ? 3 : 1, embedded: false, age: 1 });
+    return;
+  }
   if (Math.random() < 0.35 && placeSurfaceGem()) return;
   placeBuriedGem();
 }
@@ -326,7 +332,10 @@ function updateGems(dt) {
       g.embedded = false; g.vx = rand(-40, 40); g.vy = -80; g.age = 0; // dug free
     }
     g.age = (g.age || 0) + dt;
-    if (terrain.movers.length) { const mi = terrain.moverAt(g.x, g.y, 2); if (mi >= 0) { const m = terrain.movers[mi]; g.y = m.y - m.h - 4; g.vy = Math.min(g.vy, m.vy); } }
+    if (terrain.movers.length) { // resting on a platform: ride along with it
+      const pt = terrain.moverPartAt(g.x, g.y, 2);
+      if (pt) { const m = terrain.movers[terrain.lastMover]; g.y = pt[1] - pt[3] - 4; g.vy = Math.min(g.vy, m.vy); g.x += m.vx * dt; g.vx = 0; }
+    }
     g.vy = Math.min(600, g.vy + C.GRAVITY * dt);
     const steps = Math.max(1, Math.ceil((Math.hypot(g.vx, g.vy) * dt) / 2));
     for (let i = 0; i < steps; i++) {
