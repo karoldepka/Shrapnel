@@ -578,18 +578,140 @@ function handleFire(p, msg) {
   }
 
   if (w.key === 'missile') {
-    spawnProjectile({ type: 'missile', x: sx, y: sy, vx: dx * w.speed, vy: dy * w.speed, owner: p.id, weapon: w.key, radius: w.radius, damage: w.damage, grav: 0, contact: true, fuel: w.fuel, turn: w.turn, maxSpeed: w.maxSpeed });
+    spawnProjectile({ type: 'missile', x: sx, y: sy, vx: dx * w.speed, vy: dy * w.speed, owner: p.id, weapon: w.key, radius: w.radius, damage: w.damage, grav: 0, contact: true, fuel: w.fuel, turn: w.turn * (cfg.mturn || 1), maxSpeed: w.maxSpeed });
     broadcast({ t: 'fx', k: 'launch', x: sx, y: sy, a: ang });
+    return;
+  }
+
+  // cursor (airstrike / teleport target): sent with the shot, else the last one we heard
+  const tx = isFinite(msg.mx) ? Number(msg.mx) : p.cursorX ?? ox, ty = isFinite(msg.my) ? Number(msg.my) : p.cursorY ?? oy;
+  if (w.key === 'rail') { fireRail(p, w, sx, sy, dx, dy); return; }
+  if (w.key === 'tesla') { fireTesla(p, w, sx, sy, ang); return; }
+  if (w.key === 'teleport') { teleport(p, w, tx, ty); return; }
+  if (w.key === 'airstrike') {
+    const ax = Math.max(40, Math.min(C.MAP_W - 40, tx));
+    for (let i = 0; i < w.bombs; i++) {
+      const bx = ax + (i - (w.bombs - 1) / 2) * 30 + rand(-6, 6);
+      spawnProjectile({ type: 'bomb', x: bx - 85, y: -420 - i * 60, vx: 50, vy: 120, owner: p.id, weapon: w.key, radius: w.radius, damage: w.damage, grav: 1, contact: true, life: 8 });
+    }
+    broadcast({ t: 'fx', k: 'airstrike', x: Math.round(ax), id: p.id });
+    return;
+  }
+  if (w.key === 'drill') {
+    spawnProjectile({ type: 'drill', x: sx, y: sy, vx: dx * w.speed, vy: dy * w.speed, owner: p.id, weapon: w.key, radius: w.radius, damage: w.damage, grav: 0.12, contact: true, drillT: 0, carveAcc: 0, life: 4 });
+    broadcast({ t: 'fx', k: 'launch', x: sx, y: sy, a: ang });
+    return;
+  }
+  if (w.key === 'ricochet') {
+    spawnProjectile({ type: 'ricochet', x: sx, y: sy, vx: dx * w.speed, vy: dy * w.speed, owner: p.id, weapon: w.key, radius: w.radius, damage: w.damage, grav: 0, life: w.life, bounces: 0 });
+    broadcast({ t: 'fx', k: 'ricochet', x: sx, y: sy, a: ang });
+    return;
+  }
+  if (w.key === 'caltrops') {
+    for (let i = 0; i < w.count; i++) {
+      const a = ang + rand(-0.45, 0.45), s = w.speed * rand(0.45, 1.05);
+      spawnProjectile({ type: 'spike', x: sx, y: sy, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 60, owner: p.id, weapon: w.key, damage: w.damage, grav: 1, bounce: 0.35, life: w.life * rand(0.85, 1.1) });
+    }
+    broadcast({ t: 'fx', k: 'throw', x: sx, y: sy, a: ang });
+    return;
+  }
+  if (w.key === 'boomerang') {
+    spawnProjectile({ type: 'boomerang', x: sx, y: sy, vx: dx * w.speed, vy: dy * w.speed, owner: p.id, weapon: w.key, damage: w.damage, grav: 0, bounce: 0.6, life: w.life, hit: new Set(), spin: dx >= 0 ? 1 : -1 });
+    broadcast({ t: 'fx', k: 'throw', x: sx, y: sy, a: ang });
     return;
   }
 
   const sp = w.minSpeed + (w.maxSpeed - w.minSpeed) * power;
   const base = { x: sx, y: sy, vx: dx * sp, vy: dy * sp, owner: p.id, weapon: w.key, radius: w.radius, damage: w.damage };
+  if (w.key === 'mine') {
+    const mine = projectiles.filter((q) => q.type === 'mine' && q.owner === p.id && !q.dead);
+    if (mine.length >= w.max) detonate(mine[0]); // too many: the oldest goes off
+    spawnProjectile(Object.assign(base, { type: 'mine', grav: 1, bounce: 0.2, stick: true, life: w.life }));
+  } else if (w.key === 'sticky') spawnProjectile(Object.assign(base, { type: 'sticky', grav: 1, stick: true, stickPlayers: true, fuse: w.fuse }));
+  else if (w.key === 'vortex') spawnProjectile(Object.assign(base, { type: 'vortex', grav: 1, bounce: 0.4, fuse: w.fuse }));
+  else if (w.key === 'mudball') spawnProjectile(Object.assign(base, { type: 'mudball', grav: 1, contact: true, armAt: 0.04 }));
+  else if (w.key === 'hopper') spawnProjectile(Object.assign(base, { type: 'hopper', grav: 1, hops: 0, life: 12 }));
+  else if (w.key === 'dynamite') spawnProjectile(Object.assign(base, { type: 'dynamite', grav: 1, bounce: 0.15, fuse: w.fuse }));
   if (w.key === 'bazooka') spawnProjectile(Object.assign(base, { type: 'rocket', grav: 1, contact: true }));
   else if (w.key === 'grenade') spawnProjectile(Object.assign(base, { type: 'grenade', grav: 1, bounce: 0.45, fuse: w.fuse }));
   else if (w.key === 'molotov') spawnProjectile(Object.assign(base, { type: 'molotov', grav: 1, contact: true, armAt: 0.05 }));
   else if (w.key === 'cluster') spawnProjectile(Object.assign(base, { type: 'cluster', grav: 1, bounce: 0.4, fuse: w.fuse }));
   broadcast({ t: 'fx', k: w.key === 'bazooka' ? 'launch' : 'throw', x: sx, y: sy, a: ang });
+}
+
+// ---------------------------------------------------------------- instant weapons
+// Railgun: pierces terrain (thin tunnel) and every player on the line; each one pierced softens the hit.
+function fireRail(p, w, sx, sy, dx, dy) {
+  let ex = sx, ey = sy, mult = 1, lastHole = -99;
+  const holes = [], hitIds = new Set();
+  for (let t = 0; t <= w.range; t += 3) {
+    const x = sx + dx * t, y = sy + dy * t;
+    ex = x; ey = y;
+    if (y > C.WATER_Y || x < -20 || x > C.MAP_W + 20 || y < -200) break;
+    if (terrain.matAt(x, y) === 2 && terrain.solid(x, y)) break; // steel stops it
+    if (terrain.solid(x, y) && t - lastHole >= 9 && holes.length < 60) { lastHole = t; holes.push([Math.round(x), Math.round(y)]); }
+    for (const q of players.values()) {
+      if (q === p || !q.alive || hitIds.has(q.id)) continue;
+      if (Math.hypot(q.x - x, q.y - y) > C.PLAYER_R + 3) continue;
+      hitIds.add(q.id);
+      const dmg = now() - q.spawnedAt < 1500 ? 0 : Math.round(w.damage * mult);
+      mult *= 0.8;
+      broadcast({ t: 'boom', x: Math.round(q.x), y: Math.round(q.y), r: 0, k: 4, h: dmg > 0 ? [[q.id, dmg]] : [] });
+      impact(q, dx * 160, dy * 160 - 40, dmg, p.id, 'rail');
+    }
+  }
+  for (const [x, y] of holes) { terrain.carve(x, y, w.hole); carves.push([x, y, w.hole]); }
+  broadcast({ t: 'fx', k: 'rail', x: Math.round(sx), y: Math.round(sy), ex: Math.round(ex), ey: Math.round(ey), id: p.id, holes, r: w.hole });
+  impact(p, -dx * 120, -dy * 90, 0, p.id, 'rail'); // recoil
+}
+
+// Tesla: lightning to the nearest enemy in sight, then on to more nearby; misses crackle into the ground.
+function fireTesla(p, w, sx, sy, ang) {
+  const pts = [[Math.round(sx), Math.round(sy)]], hit = new Set([p.id]);
+  let fx = sx, fy = sy, dmg = w.damage, range = w.range;
+  for (let n = 0; n <= w.chain; n++) {
+    let best = null, bd = range;
+    for (const q of players.values()) {
+      if (hit.has(q.id) || !q.alive) continue;
+      if (mode === 'ctf' && !cfg.ff && q.team === p.team) continue;
+      const d = Math.hypot(q.x - fx, q.y - fy);
+      if (n === 0) { // the first jump goes roughly where we aim
+        let da = Math.abs(Math.atan2(q.y - sy, q.x - sx) - ang); if (da > Math.PI) da = 2 * Math.PI - da;
+        if (da > 0.9) continue;
+      }
+      if (d < bd && !terrain.raycast(fx, fy, q.x, q.y, 4, C.PLAYER_R + 1)) { bd = d; best = q; }
+    }
+    if (!best) break;
+    hit.add(best.id);
+    pts.push([Math.round(best.x), Math.round(best.y)]);
+    const d = now() - best.spawnedAt < 1500 ? 0 : Math.round(dmg);
+    const ux = (best.x - fx) / (bd || 1), uy = (best.y - fy) / (bd || 1);
+    broadcast({ t: 'boom', x: Math.round(best.x), y: Math.round(best.y), r: 0, k: 4, h: d > 0 ? [[best.id, d]] : [] });
+    impact(best, ux * 90, uy * 90 - 60, d, p.id, 'tesla');
+    fx = best.x; fy = best.y; dmg *= 0.7; range = w.chainRange;
+  }
+  if (pts.length === 1) { // nobody in reach: arc into whatever is in front
+    let ex = sx, ey = sy;
+    for (let t = 0; t < 130; t += 3) { ex = sx + Math.cos(ang) * t; ey = sy + Math.sin(ang) * t; if (terrain.solid(ex, ey)) break; }
+    pts.push([Math.round(ex), Math.round(ey)]);
+  }
+  broadcast({ t: 'fx', k: 'tesla', pts, id: p.id });
+}
+
+// Teleport to the cursor if there's room there (and it's in range and above the water).
+function teleport(p, w, tx, ty) {
+  const d = Math.hypot(tx - p.x, ty - p.y);
+  if (d > w.range) { tx = p.x + ((tx - p.x) / d) * w.range; ty = p.y + ((ty - p.y) / d) * w.range; }
+  if (ty > C.WATER_Y - 12 || tx < 10 || tx > C.MAP_W - 10 || ty < 10) { send(p, { t: 'tp', fail: 1 }); p.lastFire[WEAPONS.indexOf(w)] = 0; return; }
+  const free = (x, y) => !terrain.solid(x, y) && DIRS8.every(([a, b]) => !terrain.solid(x + a * (C.PLAYER_R + 1), y + b * (C.PLAYER_R + 1)));
+  let ok = free(tx, ty);
+  for (let k = 1; !ok && k <= 8; k++) for (const [a, b] of DIRS8) if (!ok && free(tx + a * k * 4, ty + b * k * 4)) { tx += a * k * 4; ty += b * k * 4; ok = true; }
+  if (!ok) { send(p, { t: 'tp', fail: 1 }); p.lastFire[WEAPONS.indexOf(w)] = 0; return; }
+  broadcast({ t: 'fx', k: 'tp', x: Math.round(p.x), y: Math.round(p.y), ex: Math.round(tx), ey: Math.round(ty), id: p.id });
+  p.x = tx; p.y = ty; p.vx = 0; p.vy = 0;
+  if (p.bot && p.body) { const b = p.body; b.x = tx; b.y = ty; b.vx = 0; b.vy = 0; Phys.resetRope(b); }
+  p.rope = null;
+  send(p, { t: 'tp', x: tx, y: ty });
 }
 
 // ---------------------------------------------------------------- continuous laser
@@ -842,6 +964,22 @@ function updateRegen(dt) {
 function detonate(pr, victim) {
   if (pr.type === 'bullet' || pr.type === 'slug') { bulletHit(pr, victim); return; }
   if (pr.type === 'molotov') { shatterMolotov(pr, victim); return; }
+  if (pr.type === 'vortex' && !pr.pulling) { // open the vortex instead of exploding
+    pr.pulling = true; pr.fuse = 0; pr.vx = 0; pr.vy = 0; pr.grav = 0; pr.pullT = 0; pr.flag = 1;
+    broadcast({ t: 'fx', k: 'vortex', x: Math.round(pr.x), y: Math.round(pr.y) });
+    return;
+  }
+  if (pr.type === 'boomerang' || pr.type === 'spike') { pr.dead = true; return; }
+  if (pr.type === 'mudball') {
+    pr.dead = true;
+    const x = Math.round(pr.x - pr.vx * 0.01), y = Math.round(pr.y - pr.vy * 0.01), r = WEAPONS[MUD].radius;
+    terrain.fill(x, y, r);
+    carves.push([x, y, -r]);
+    broadcast({ t: 'fx', k: 'mud', x, y, r });
+    return;
+  }
+  if (pr.type === 'ricochet') { bulletHit(pr, victim); return; }
+  if (pr.type === 'hopper') { const w = WEAPONS[HOPPER]; pr.dead = true; explode(pr.x, pr.y, w.finalRadius, w.finalDamage, pr.owner, 'hopper', 0); return; }
   pr.dead = true;
   explode(pr.x, pr.y, pr.radius, pr.damage, pr.owner, pr.weapon, pr.type === 'pellet' ? 1 : pr.type === 'mini' ? 6 : 0);
   if (pr.type === 'cluster') {
@@ -859,14 +997,74 @@ function updateProjectiles(dt) {
     if (pr.dead) continue;
     pr.age += dt;
     if (pr.fuse && pr.age >= pr.fuse) { detonate(pr); continue; }
-    if (pr.life && pr.age >= pr.life) { pr.dead = true; continue; }
+    if (pr.life && pr.age >= pr.life) { if (pr.type === 'drill' || pr.type === 'hopper') detonate(pr); else pr.dead = true; continue; }
     if (pr.type === 'missile') { steerMissile(pr, dt); if (pr.dead) continue; }
+    if (pr.pulling) { updateVortex(pr, dt); continue; }
+    if (pr.type === 'mine' && pr.stuck && pr.age > WEAPONS[MINE].arm) {
+      pr.flag = 2; // armed
+      for (const q of players.values()) {
+        if (!q.alive || q.id === pr.owner || (mode === 'ctf' && !cfg.ff && players.get(pr.owner)?.team === q.team)) continue;
+        if (Math.hypot(q.x - pr.x, q.y - pr.y) < WEAPONS[MINE].trigger) { broadcast({ t: 'fx', k: 'beep', x: pr.x, y: pr.y }); detonate(pr); break; }
+      }
+      if (pr.dead) continue;
+    }
+    if (pr.att) { // stuck to a player
+      const q = players.get(pr.att);
+      if (q && q.alive) { pr.x = q.x + pr.ax; pr.y = q.y + pr.ay; pr.vx = q.vx; pr.vy = q.vy; continue; }
+      pr.att = 0; pr.flag = 0; pr.stuck = false;
+    }
+    if (pr.stuck) {
+      if (terrain.circleHit(pr.x, pr.y, 5)) { pr.vx = 0; pr.vy = 0; continue; }
+      pr.stuck = false; // the ground went away: fall again
+    }
+    if (pr.type === 'boomerang') steerBoomerang(pr, dt);
+    if (pr.dead) continue;
     pr.vy += C.GRAVITY * pr.grav * dt;
     const dist = Math.hypot(pr.vx, pr.vy) * dt;
     const steps = Math.max(1, Math.ceil(dist / 2));
     const sx = (pr.vx * dt) / steps, sy = (pr.vy * dt) / steps;
     for (let i = 0; i < steps; i++) {
       const nx = pr.x + sx, ny = pr.y + sy;
+      if (pr.stickPlayers && pr.age > 0.12) {
+        for (const q of players.values()) {
+          if (!q.alive || (q.id === pr.owner && pr.age < 0.4)) continue;
+          if (Math.hypot(q.x - nx, q.y - ny) < C.PLAYER_R + 3) { pr.att = q.id; pr.ax = nx - q.x; pr.ay = ny - q.y; pr.flag = 3; broadcast({ t: 'fx', k: 'stick', x: nx, y: ny }); break; }
+        }
+        if (pr.att) break;
+      }
+      if (pr.type === 'ricochet' || pr.type === 'spike') { // hits players (the owner too, after a moment)
+        let victim = null;
+        for (const q of players.values()) {
+          if (!q.alive || (q.id === pr.owner && pr.age < (pr.type === 'spike' ? 0.8 : 0.15))) continue;
+          if (Math.hypot(q.x - nx, q.y - ny) < C.PLAYER_R + (pr.type === 'spike' ? 2 : 2.5)) { victim = q; break; }
+        }
+        if (victim) {
+          pr.x = nx; pr.y = ny;
+          if (pr.type === 'spike') {
+            pr.dead = true;
+            const dmg = now() - victim.spawnedAt < 1500 || (mode === 'ctf' && !cfg.ff && players.get(pr.owner)?.team === victim.team && victim.id !== pr.owner) ? 0 : pr.damage;
+            broadcast({ t: 'boom', x: Math.round(nx), y: Math.round(ny), r: 0, k: 4, h: dmg > 0 ? [[victim.id, dmg]] : [] });
+            impact(victim, 0, -90, dmg, pr.owner, 'caltrops');
+          } else detonate(pr, victim);
+          break;
+        }
+      }
+      if (pr.type === 'boomerang') {
+        for (const q of players.values()) {
+          if (!q.alive || q.id === pr.owner || pr.hit.has(q.id)) continue;
+          if (Math.hypot(q.x - nx, q.y - ny) > C.PLAYER_R + 5) continue;
+          pr.hit.add(q.id);
+          const dmg = now() - q.spawnedAt < 1500 ? 0 : pr.damage, sp = Math.hypot(pr.vx, pr.vy) || 1;
+          broadcast({ t: 'boom', x: Math.round(q.x), y: Math.round(q.y), r: 0, k: 4, h: dmg > 0 ? [[q.id, dmg]] : [] });
+          impact(q, (pr.vx / sp) * 120, (pr.vy / sp) * 120 - 50, dmg, pr.owner, 'boomerang');
+        }
+      }
+      if (pr.type === 'drill' && terrain.solid(nx, ny) && terrain.matAt(nx, ny) < 2) { // bore on through soil and stone
+        pr.drillT += dt / steps; pr.carveAcc += Math.hypot(sx, sy);
+        if (pr.carveAcc >= 7) { pr.carveAcc = 0; carveOnly(nx, ny, 9, 3); }
+        if (pr.drillT >= WEAPONS[DRILL].drill) { pr.x = nx; pr.y = ny; detonate(pr); break; }
+        pr.x = nx; pr.y = ny; continue;
+      }
       if (pr.contact && pr.age > (pr.armAt || 0)) {
         let hitPlayer = null;
         for (const p of players.values()) {
@@ -878,6 +1076,24 @@ function updateProjectiles(dt) {
       }
       if (terrain.solid(nx, ny)) {
         if (pr.contact) { pr.x = nx; pr.y = ny; detonate(pr); break; }
+        if (pr.type === 'ricochet' || pr.type === 'hopper') {
+          const n = terrain.normalAt(nx, ny, 4);
+          if (pr.type === 'ricochet') {
+            if (++pr.bounces > WEAPONS[RICOCHET].bounces) { pr.x = nx; pr.y = ny; detonate(pr); break; }
+            const vn = pr.vx * n.x + pr.vy * n.y;
+            if (vn < 0) { pr.vx -= 2 * vn * n.x; pr.vy -= 2 * vn * n.y; }
+            broadcast({ t: 'fx', k: 'bounce', x: Math.round(nx), y: Math.round(ny) });
+          } else {
+            const w = WEAPONS[HOPPER];
+            explode(nx, ny, w.radius, w.damage, pr.owner, 'hopper', 1);
+            if (++pr.hops >= w.hops) { pr.x = nx; pr.y = ny; detonate(pr); break; }
+            const dir = pr.vx >= 0 ? 1 : -1;
+            pr.vx = dir * rand(140, 200) + n.x * 60; pr.vy = -rand(330, 400);
+          }
+          for (let k = 0; k < 6 && terrain.solid(pr.x, pr.y); k++) { pr.x += n.x * 2; pr.y += n.y * 2; }
+          break;
+        }
+        if (pr.stick) { pr.stuck = true; pr.vx = 0; pr.vy = 0; pr.flag = pr.flag || 1; if (pr.type === 'sticky') broadcast({ t: 'fx', k: 'stick', x: pr.x, y: pr.y }); break; }
         // bounce
         const n = terrain.normalAt(nx, ny, 4);
         const vn = pr.vx * n.x + pr.vy * n.y;
@@ -886,6 +1102,7 @@ function updateProjectiles(dt) {
           pr.vy -= (1 + pr.bounce) * vn * n.y;
           pr.vx *= 0.85; pr.vy *= 0.85;
         }
+        if ((pr.type === 'spike' || pr.type === 'mine') && Math.hypot(pr.vx, pr.vy) < 70) { pr.stuck = true; pr.vx = 0; pr.vy = 0; pr.flag = pr.flag || 1; }
         // nudge out of terrain
         for (let k = 0; k < 4 && terrain.solid(pr.x, pr.y); k++) { pr.x += n.x; pr.y += n.y; }
         break;
@@ -900,6 +1117,53 @@ function updateProjectiles(dt) {
     } else if (pr.x < -300 || pr.x > C.MAP_W + 300) pr.dead = true;
   }
   for (let i = projectiles.length - 1; i >= 0; i--) if (projectiles[i].dead) projectiles.splice(i, 1);
+}
+
+const MINE = WEAPONS.findIndex((w) => w.key === 'mine');
+const MUD = WEAPONS.findIndex((w) => w.key === 'mudball');
+const RICOCHET = WEAPONS.findIndex((w) => w.key === 'ricochet');
+const HOPPER = WEAPONS.findIndex((w) => w.key === 'hopper');
+const DRILL = WEAPONS.findIndex((w) => w.key === 'drill');
+const VORTEX = WEAPONS.findIndex((w) => w.key === 'vortex');
+const BOOMERANG = WEAPONS.findIndex((w) => w.key === 'boomerang');
+
+// The boomerang curves round and homes back to its thrower after a moment; caught = gone.
+function steerBoomerang(pr, dt) {
+  const o = players.get(pr.owner);
+  if (!o || !o.alive) { pr.grav = 1; return; }
+  const sp = Math.hypot(pr.vx, pr.vy) || 1;
+  // sideways curve early on, then pull home
+  const k = pr.age < 0.45 ? 3.2 * pr.spin : 0;
+  pr.vx += (-pr.vy / sp) * k * sp * dt * -1; pr.vy += (pr.vx / sp) * k * sp * dt * -1;
+  if (pr.age > 0.35) {
+    const dx = o.x - pr.x, dy = o.y - pr.y, d = Math.hypot(dx, dy) || 1;
+    pr.vx += (dx / d) * 1500 * dt; pr.vy += (dy / d) * 1500 * dt;
+    const s = Math.hypot(pr.vx, pr.vy); if (s > 700) { pr.vx *= 700 / s; pr.vy *= 700 / s; }
+    if (d < C.PLAYER_R + 8) { pr.dead = true; broadcast({ t: 'fx', k: 'catch', x: o.x, y: o.y, id: o.id }); }
+  }
+}
+
+// An open vortex: pulls players (in pulses) and loose crystals, then implodes.
+function updateVortex(pr, dt) {
+  const w = WEAPONS[VORTEX];
+  pr.pullT += dt;
+  pr.pulse = (pr.pulse || 0) + dt;
+  if (pr.pulse >= 0.1) {
+    pr.pulse = 0;
+    for (const q of players.values()) {
+      if (!q.alive) continue;
+      const dx = pr.x - q.x, dy = pr.y - q.y, d = Math.hypot(dx, dy);
+      if (d > w.reach || d < 4) continue;
+      const f = (1 - d / w.reach) * 150 + 25;
+      impact(q, (dx / d) * f, (dy / d) * f - 12, 0, pr.owner, 'vortex');
+    }
+  }
+  for (const g of gems) {
+    if (g.embedded) continue;
+    const dx = pr.x - g.x, dy = pr.y - g.y, d = Math.hypot(dx, dy);
+    if (d < w.reach && d > 6) { g.vx += (dx / d) * 700 * dt; g.vy += (dy / d) * 700 * dt - C.GRAVITY * dt; }
+  }
+  if (pr.pullT >= w.pull) { pr.pulling = false; pr.type = 'vortexDone'; detonate(pr); }
 }
 
 // ---------------------------------------------------------------- crates
@@ -950,7 +1214,7 @@ function snapshot() {
   return {
     t: 'snap',
     p: ps,
-    pr: projectiles.map((q) => [q.id, q.type, r1(q.x), r1(q.y), r1(q.vx), r1(q.vy), q.fuse ? r1(q.fuse - q.age) : -1, q.owner]),
+    pr: projectiles.map((q) => [q.id, q.type === 'vortexDone' ? 'vortex' : q.type, r1(q.x), r1(q.y), r1(q.vx), r1(q.vy), q.fuse ? r1(q.fuse - q.age) : -1, q.owner, q.flag || 0]),
     cr: crates.map((c) => [c.id, r1(c.x), r1(c.y), c.landed ? 1 : 0]),
     gm: mode === 'harvest' ? gems.map((g) => [g.id, r1(g.x), r1(g.y), g.v, g.embedded ? 1 : 0]) : null,
     fg: mode === 'ctf' ? flags.map((f) => [f.team, r1(f.x), r1(f.y), f.carrier, f.home ? 1 : 0, r1(f.hx), r1(f.hy)]) : null,

@@ -25,23 +25,51 @@
     { key: 'bazooka', name: 'Bazooka', charge: true, minSpeed: 280, maxSpeed: 1000, cooldown: 0.9, radius: 32, damage: 45 },
     { key: 'grenade', name: 'Grenade', charge: true, minSpeed: 200, maxSpeed: 780, cooldown: 1.0, radius: 36, damage: 50, fuse: 2.6 },
     { key: 'shotgun', name: 'Shotgun', charge: false, auto: true, speed: 1500, pellets: 6, spread: 0.13, cooldown: 0.75, radius: 7, damage: 10 },
-    { key: 'cluster', name: 'Cluster Bomb', charge: true, minSpeed: 200, maxSpeed: 740, cooldown: 1.8, radius: 24, damage: 25, fuse: 2.0, bomblets: 6, bombletRadius: 18, bombletDamage: 16 },
+    { key: 'cluster', name: 'Cluster Bomb', short: 'Cluster', charge: true, minSpeed: 200, maxSpeed: 740, cooldown: 1.8, radius: 24, damage: 25, fuse: 2.0, bomblets: 6, bombletRadius: 18, bombletDamage: 16 },
     // steers toward the owner's mouse cursor until its fuel runs out
-    { key: 'missile', name: 'Guided Missile', charge: false, auto: true, speed: 240, maxSpeed: 430, turn: 4.2, fuel: 6, cooldown: 3, radius: 30, damage: 42 },
+    { key: 'missile', name: 'Guided Missile', short: 'Missile', charge: false, auto: true, speed: 240, maxSpeed: 430, turn: 4.2, fuel: 6, cooldown: 3, radius: 30, damage: 42 },
     // continuous beam while the button is held; drains energy (full bar = `duration` s), refills in `recharge` s
     { key: 'laser', name: 'Laser', charge: false, continuous: true, range: 900, dps: 45, duration: 2.2, recharge: 4, cooldown: 0, radius: 4 },
     // automatic fire while held; every shot adds heat (a full bar = `mag` shots), overheating locks it until it cools
-    { key: 'mg', name: 'Machine Gun', charge: false, auto: true, speed: 1700, spread: 0.045, cooldown: 0.08, damage: 4, radius: 3, mag: 45, cool: 0.45 },
+    { key: 'mg', name: 'Machine Gun', short: 'MG', charge: false, auto: true, speed: 1700, spread: 0.045, cooldown: 0.08, damage: 4, radius: 3, mag: 45, cool: 0.45 },
     // short-range stream of fire while held: drains a fuel tank (full = `duration` s, refills in `recharge` s);
     // each flame puff hurts a player once, and sets them burning for `burn` s
-    { key: 'flame', name: 'Flamethrower', charge: false, stream: true, speed: 390, spread: 0.09, life: 0.55, rate: 25, damage: 2, burn: 2, burnDps: 5, duration: 3.5, recharge: 4, cooldown: 0 },
+    { key: 'flame', name: 'Flamethrower', short: 'Flamer', charge: false, stream: true, speed: 390, spread: 0.09, life: 0.55, rate: 25, damage: 2, burn: 2, burnDps: 5, duration: 3.5, recharge: 4, cooldown: 0 },
     // near-instant heavy slug with a laser sight; hits above the shoulders do `head` x damage
-    { key: 'sniper', name: 'Sniper Rifle', charge: false, auto: true, speed: 4200, cooldown: 1.6, damage: 58, head: 1.6, radius: 4, range: 2400 },
+    { key: 'sniper', name: 'Sniper Rifle', short: 'Sniper', charge: false, auto: true, speed: 4200, cooldown: 1.6, damage: 58, head: 1.6, radius: 4, range: 2400 },
     // rapid-fire little rockets with a small blast; a full salvo (`mag`) overheats the pod
-    { key: 'rockets', name: 'Rocket Pod', charge: false, auto: true, speed: 760, spread: 0.07, cooldown: 0.15, radius: 15, damage: 13, mag: 10, cool: 0.38 },
+    { key: 'rockets', name: 'Rocket Pod', short: 'Rockets', charge: false, auto: true, speed: 760, spread: 0.07, cooldown: 0.15, radius: 15, damage: 13, mag: 10, cool: 0.38 },
     // thrown bottle that shatters on impact into `blobs` burning puddles; standing in one hurts `fireDps`
     // and sets you burning for `burn` s (also the thrower). Puddles burn for about `fireLife` s
     { key: 'molotov', name: 'Molotov', charge: true, minSpeed: 200, maxSpeed: 720, cooldown: 1.6, radius: 7, damage: 8, blobs: 16, fireLife: 5, fireDps: 16, burn: 2 },
+    // sticks where it lands, arms after `arm` s, then goes off when an enemy comes within `trigger` px (max `max` each)
+    { key: 'mine', name: 'Land Mine', short: 'Mine', charge: true, minSpeed: 100, maxSpeed: 420, cooldown: 1.0, radius: 30, damage: 50, arm: 1.0, trigger: 34, max: 4, life: 45 },
+    // sticks to the first thing it touches (terrain or a player) and blows up when the fuse runs out
+    { key: 'sticky', name: 'Sticky Bomb', short: 'Sticky', charge: true, minSpeed: 200, maxSpeed: 760, cooldown: 1.4, radius: 32, damage: 52, fuse: 2.2 },
+    // instant slug that pierces terrain (drilling a thin tunnel) and every player on the line
+    { key: 'rail', name: 'Railgun', short: 'Rail', charge: false, auto: true, cooldown: 2.8, damage: 68, range: 1400, hole: 5 },
+    // calls `bombs` bombs down from the sky onto the cursor's x
+    { key: 'airstrike', name: 'Airstrike', short: 'Air', charge: false, cooldown: 16, radius: 28, damage: 36, bombs: 5 },
+    // tunnels through terrain for `drill` s, then explodes (or on hitting a player)
+    { key: 'drill', name: 'Drill Missile', short: 'Drill', charge: false, auto: true, speed: 430, cooldown: 2.2, radius: 26, damage: 40, drill: 0.9 },
+    // curves back to the thrower; hurts each player it passes once
+    { key: 'boomerang', name: 'Boomerang', short: 'Boomer', charge: false, auto: true, speed: 640, cooldown: 1.2, damage: 26, life: 2.8 },
+    // bouncing grenade that opens a vortex for `pull` s, sucking in players and crystals, then implodes
+    { key: 'vortex', name: 'Vortex Grenade', short: 'Vortex', charge: true, minSpeed: 200, maxSpeed: 720, cooldown: 4, radius: 42, damage: 42, fuse: 1.5, pull: 2.2, reach: 190 },
+    // lightning to the nearest enemy in sight within `range`, jumping on to `chain` more within `chainRange`
+    { key: 'tesla', name: 'Tesla Coil', short: 'Tesla', charge: false, auto: true, cooldown: 1.0, damage: 24, range: 290, chain: 2, chainRange: 170 },
+    // jump to the cursor (free space within `range`)
+    { key: 'teleport', name: 'Teleporter', short: 'Telep.', charge: false, cooldown: 7, range: 650 },
+    // a lit stick dropped close by: long fuse, huge blast
+    { key: 'dynamite', name: 'Dynamite', short: 'Dynam.', charge: true, minSpeed: 60, maxSpeed: 340, cooldown: 3, radius: 62, damage: 78, fuse: 3 },
+    // splats a ball of fresh dirt where it lands: walls, bridges, plugging tunnels, burying people
+    { key: 'mudball', name: 'Mud Bomb', short: 'Mud', charge: true, minSpeed: 200, maxSpeed: 760, cooldown: 1.0, radius: 28, damage: 0 },
+    // fast bolt that bounces off walls up to `bounces` times (it can hit you too)
+    { key: 'ricochet', name: 'Ricochet', short: 'Ricoch.', charge: false, auto: true, speed: 900, cooldown: 0.5, damage: 17, radius: 5, bounces: 5, life: 2.2 },
+    // bomb that hops along the ground, popping at every bounce, with a bigger bang at the end
+    { key: 'hopper', name: 'Hopper', charge: true, minSpeed: 200, maxSpeed: 700, cooldown: 2.4, radius: 16, damage: 18, hops: 5, finalRadius: 28, finalDamage: 34 },
+    // a fan of spikes that bounce, settle and hurt whoever steps on them
+    { key: 'caltrops', name: 'Caltrops', short: 'Spikes', charge: false, cooldown: 2.5, speed: 430, count: 12, damage: 9, life: 7 },
   ];
 
   // ---------- deterministic noise ----------
@@ -110,6 +138,7 @@
     { key: 'regen', label: 'Health regen (HP/s)', def: 0, num: [0, 100], unit: ' HP/s', ch: [[0, 'Off'], [1, 'Slow'], [3, 'Normal'], [8, 'Fast']] },
     { key: 'armor', label: 'Armor pickups', def: 0, num: [0, 40], int: true, ch: [[0, 'Off'], [2, 'A little'], [4, 'Some'], [7, 'Lots']] },
     { key: 'filter', label: 'Name filter', def: 1, ch: [[1, 'On'], [0, 'Off']] },
+    { key: 'mturn', label: 'Missile turn rate', grp: 'Weapons', def: 2, num: [0.25, 8], unit: '×', ch: [[1, 'Classic'], [2, 'Agile'], [3, 'Very agile'], [5, 'Insane']] },
     { key: 'style', label: 'Map style', def: -1, map: true, ch: [[-1, 'Random']].concat(STYLES.map((st, i) => [i, st.name])) },
     { key: 'cover', label: 'Land cover (%)', def: 0, map: true, num: [0, 95], unit: '%', ch: [[0, 'Auto (per style)'], [15, '15%'], [25, '25%'], [35, '35%'], [50, '50%'], [65, '65%'], [80, '80%']] },
     { key: 'land', label: 'Land thickness', def: 0, map: true, num: [-5, 5], ch: [[-2, 'Very little'], [-1, 'Less'], [0, 'Normal'], [1, 'More'], [2, 'Lots']] },
@@ -604,6 +633,24 @@
   };
 
   // Cut a round hole. Returns the affected rect [x0, y0, x1, y1] in px.
+  // Add a round blob of soil (mud bomb). Returns the affected rect [x0, y0, x1, y1] in px.
+  Terrain.prototype.fill = function (cx, cy, r) {
+    cx = Math.round(cx); cy = Math.round(cy); r = Math.round(r);
+    const reach = r + 2 * CELL, nw = this.nw, f = this.f, mat = this.mat;
+    const i0 = Math.max(0, Math.floor((cx - reach) / CELL)), i1 = Math.min(nw - 1, Math.ceil((cx + reach) / CELL));
+    const j0 = Math.max(0, Math.floor((cy - reach) / CELL)), j1 = Math.min(this.nh - 1, Math.ceil((cy + reach) / CELL));
+    for (let j = j0; j <= j1; j++) {
+      const dy = j * CELL - cy;
+      for (let i = i0; i <= i1; i++) {
+        const dx = i * CELL - cx, k = j * nw + i;
+        let v = 0.5 - (Math.sqrt(dx * dx + dy * dy) - r) / (2 * CELL);
+        if (v > 1) v = 1;
+        if (v > f[k]) { if (f[k] < 0.5 && v >= 0.5 && mat[k] !== 2) mat[k] = 0; f[k] = v; }
+      }
+    }
+    return [i0 * CELL, j0 * CELL, i1 * CELL, j1 * CELL];
+  };
+
   Terrain.prototype.carve = function (cx, cy, r) {
     cx = Math.round(cx); cy = Math.round(cy); r = Math.round(r);
     const reach = r + 2 * CELL, nw = this.nw, f = this.f;

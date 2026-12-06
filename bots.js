@@ -26,6 +26,21 @@ const FLAME = WEAPONS.findIndex((w) => w.key === 'flame');
 const SNIPER = WEAPONS.findIndex((w) => w.key === 'sniper');
 const ROCKETS = WEAPONS.findIndex((w) => w.key === 'rockets');
 const MOLOTOV = WEAPONS.findIndex((w) => w.key === 'molotov');
+const RAIL = WEAPONS.findIndex((w) => w.key === 'rail');
+const TESLA = WEAPONS.findIndex((w) => w.key === 'tesla');
+const DRILL = WEAPONS.findIndex((w) => w.key === 'drill');
+const AIRSTRIKE = WEAPONS.findIndex((w) => w.key === 'airstrike');
+const RICOCHET = WEAPONS.findIndex((w) => w.key === 'ricochet');
+const CALTROPS = WEAPONS.findIndex((w) => w.key === 'caltrops');
+const TELEPORT = WEAPONS.findIndex((w) => w.key === 'teleport');
+// steel (which stops railgun slugs and drills) between two points
+function steelBetween(T, x0, y0, x1, y1) {
+  const d = Math.hypot(x1 - x0, y1 - y0);
+  for (let t = 0; t <= d; t += 6) { const x = x0 + ((x1 - x0) * t) / d, y = y0 + ((y1 - y0) * t) / d; if (T.matAt(x, y) === 2 && T.solid(x, y)) return true; }
+  return false;
+}
+// open sky above a point (bombs from an airstrike can get there)
+function openSky(T, x, y) { for (let yy = y - 12; yy > 0; yy -= 8) if (T.solid(x, yy)) return false; return true; }
 const hot = (p, wi) => !!(p.locked && p.locked[wi]) || ((p.heat && p.heat[wi]) || 0) > 0.7;
 // Hard material (stone bricks, boulders, steel or a moving platform) on the straight line between two points
 // (only the first maxLen px are checked). Bots never try to dig through it.
@@ -72,6 +87,7 @@ function simShot(T, ox, oy, ang, speed, w, tgt, self) {
 module.exports = function createBots(api) {
   let wanted = 0;
   let difficulty = 'normal';
+  let lastAirstrike = 0;
 
   const bots = () => [...api.players.values()].filter((p) => p.bot);
   const humans = () => [...api.players.values()].filter((p) => !p.bot && p.joined).length;
@@ -117,8 +133,18 @@ module.exports = function createBots(api) {
       if (dist > 140 && dist < 520 && !hot(p, ROCKETS)) consider(dist < 350 ? 8.5 : 6, { w: ROCKETS, angle: direct, power: 1, hold: rand(0.5, 1.1), aimOff: gauss() * D.aimErr });
       if (dist > 380 && cdReady(p, SNIPER)) consider(dist > 700 ? 9 : 7, { w: SNIPER, angle: direct + gauss() * D.aimErr * 0.6, power: 1 });
       if (dist > 160 && dist < 880 && p.laserEnergy > 0.5) consider(dist > 450 ? 7.5 : 5, { w: LASER, angle: direct, power: 1, hold: rand(0.6, 1.3), aimOff: gauss() * D.aimErr });
+      if (dist < 280 && cdReady(p, TESLA)) consider(9, { w: TESLA, angle: direct, power: 1 });
+      if (dist > 120 && dist < 620 && cdReady(p, RICOCHET)) consider(6, { w: RICOCHET, angle: direct + gauss() * D.aimErr, power: 1 });
+      if (dist < 200 && cdReady(p, CALTROPS)) consider(5, { w: CALTROPS, angle: direct, power: 1 });
+      if (dist > 200 && dist < 1300 && cdReady(p, RAIL)) consider(dist > 500 ? 8 : 6.5, { w: RAIL, angle: direct + gauss() * D.aimErr * 0.5, power: 1 });
       if (dist > 320 && cdReady(p, MISSILE)) consider(dist > 600 ? 7 : 4.5, { w: MISSILE, angle: direct, power: 1 });
     }
+    if (!los) { // through the ground: the railgun pierces it, the drill bores through
+      if (dist < 1100 && cdReady(p, RAIL) && !steelBetween(T, b.x, b.y, tgt.x, tgt.y)) consider(9.5, { w: RAIL, angle: direct + gauss() * D.aimErr * 0.5, power: 1 });
+      if (dist < 420 && cdReady(p, DRILL) && !steelBetween(T, b.x, b.y, tgt.x, tgt.y)) consider(8.5, { w: DRILL, angle: direct + gauss() * D.aimErr, power: 1 });
+    }
+    // airstrikes are rare: one bot at a time, now and then, at targets far away under open sky
+    if (dist > 450 && Date.now() - lastAirstrike > 15000 && cdReady(p, AIRSTRIKE) && Math.random() < 0.25 && openSky(T, tgt.x, tgt.y)) { lastAirstrike = Date.now(); consider(6.5, { w: AIRSTRIKE, angle: direct, power: 1 }); }
     // Artillery is worth the planning when nothing direct is good: the target is behind cover, or far.
     const artilleryValue = !los ? 9 : dist < 250 ? 3 : dist < 600 ? 6 : 6.5;
     if (bestDirect && bestDirect.score >= artilleryValue) return bestDirect.plan;
@@ -394,6 +420,12 @@ module.exports = function createBots(api) {
     }
     // goal straight above/below (a ledge or a floor) or no progress: rope up to it, or dig toward it
     const vertical = goal && Math.abs(gdx) <= (ai.gem ? 12 : 30) && Math.abs(gdy) > (ai.gem ? 14 : 25);
+    // stuck for a while: blink toward the goal (the server finds free space near the target, or refuses)
+    if (goal && ai.noProg > 1.6 && !ai.pending && cdReady(p, TELEPORT) && Math.hypot(gdx, gdy) > 120) {
+      const d = Math.hypot(gdx, gdy), s = Math.min(1, 600 / d);
+      api.fire(p, { w: TELEPORT, a: 0, p: 1, x: b.x, y: b.y, mx: b.x + gdx * s, my: b.y + gdy * s - 12 });
+      ai.noProg = 0;
+    }
     if ((vertical || ai.noProg > 2) && r.state === 0 && !ai.digT && !ai.pending && !p.digOn && !(hopReach && (ai.jumps || 0) < 2)) {
       if (gdy < -60 && b.grounded && tryRope(T, p, b, gdx >= 0 ? 1 : -1, false)) ai.noProg = 0;
       else if ((b.grounded || ai.noProg > 2) && !hardOnLine(T, b.x, b.y, goal.x, goal.y, 45)) { ai.digT = 1.3; ai.digToGoal = true; ai.noProg = 0; }

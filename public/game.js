@@ -138,7 +138,13 @@
     el.innerHTML = '';
     const inputs = {};
     let sync = () => {};
+    let lastGrp = 'Match';
     for (const st of SETTINGS) {
+      const grp = st.grp || (st.map && st.key !== 'mode' ? 'Map' : 'Match');
+      if (grp !== lastGrp) {
+        const h = document.createElement('div'); h.className = 'cfghead'; h.textContent = grp;
+        el.appendChild(h); lastGrp = grp;
+      }
       const d = document.createElement('div');
       if (st.only) d.dataset.only = st.only;
       const l = document.createElement('label'); l.textContent = st.label; d.appendChild(l);
@@ -148,7 +154,7 @@
       const ci = choiceInput(ch, { num: st.num, onchange: st.key === 'mode' ? () => sync() : null, fmt: st.key === 'loss' ? lossFmt : null, parse: st.key === 'loss' ? lossParse : null, hint: st.key === 'loss' ? 'e.g. 5 or 25%' : null });
       d.appendChild(ci.el); el.appendChild(d); inputs[st.key] = ci;
     }
-    sync = () => { for (const d of el.children) d.style.display = d.dataset.only && d.dataset.only !== inputs.mode.get() ? 'none' : ''; };
+    sync = () => { for (const d of el.children) if (!d.classList.contains('cfghead')) d.style.display = d.dataset.only && d.dataset.only !== inputs.mode.get() ? 'none' : ''; };
     const set = (v) => { v = cleanSettings(v); for (const k in inputs) inputs[k].set(v[k]); sync(); };
     set(values);
     return { get: () => cleanSettings(Object.fromEntries(Object.entries(inputs).map(([k, s]) => [k, s.get()]))), set };
@@ -219,6 +225,7 @@
   };
   const remotes = new Map();
   const projs = new Map();
+  let weaponToast = 0, bolts = [], strikeMarks = []; // weapon name over your head after switching; rail/tesla flashes
   let fires = []; // molotov puddles from the server: [x, y, remaining 0..1]
   const crates = new Map();
   const particles = [];
@@ -373,6 +380,12 @@
       else noise(v * 0.12, 0.03, 'highpass', 2500, 1800);
     },
     launch(x, y) { const v = volAt(x, y); noise(v * 0.5, 0.6, 'bandpass', 500, 2600, 1.2); thump(v * 0.3, 90, 40, 0.2); },
+    rail(x, y) { const v = volAt(x, y); noise(v * 0.6, 0.5, 'bandpass', 4000, 300, 2); thump(v * 0.6, 200, 40, 0.3); bell(v * 0.06, 880, 0.6, 0, METAL); },
+    zap(x, y, chain) { const v = volAt(x, y); for (let i = 0; i < (chain ? 4 : 2); i++) noise(v * 0.35, 0.05, 'highpass', 5000 - i * 600, 2000, 1, i * 0.035); noise(v * 0.2, 0.2, 'bandpass', 180, 120, 6); },
+    tp(x, y) { const v = volAt(x, y); noise(v * 0.3, 0.35, 'bandpass', 400, 3600, 6); bell(v * 0.05, 1320, 0.3); },
+    whistle(x, y) { const v = Math.max(0.25, volAt(x, y)); noise(v * 0.18, 0.9, 'bandpass', 2600, 700, 25); },
+    siren(x, y) { const v = volAt(x, y); for (let i = 0; i < 3; i++) noise(v * 0.25, 0.45, 'bandpass', 600, 1100, 18, i * 0.5); },
+    vortex(x, y) { const v = volAt(x, y); noise(v * 0.5, 2.2, 'bandpass', 900, 70, 4); thump(v * 0.4, 70, 30, 1.5); },
     shatter(x, y) { const v = volAt(x, y); noise(v * 0.4, 0.09, 'highpass', 6000, 3500); bell(v * 0.05, 2600, 0.12, 0, METAL); bell(v * 0.04, 3700, 0.1, 0.02, METAL); noise(v * 0.5, 0.5, 'lowpass', 300, 1800, 0.8, 0.03); },
     throw(x, y) { noise(volAt(x, y) * 0.3, 0.18, 'bandpass', 900, 380, 1.5); },
     rope(x, y) { noise(volAt(x, y) * 0.28, 0.14, 'bandpass', 1400, 4200, 2); },
@@ -544,7 +557,8 @@
     ncx = Math.ceil(MW / CH); ncy = Math.ceil(MH / CH);
     chunks = [];
     for (let k = 0; k < ncx * ncy; k++) chunks.push({ dirty: true, fill: null, edge: null, top: null, under: null });
-    for (const c of carves) terrain.carve(c[0], c[1], c[2]);
+    for (const c of carves) { if (c[2] < 0) { terrain.fill(c[0], c[1], -c[2]); paintMud(c[0], c[1], -c[2], false); } else terrain.carve(c[0], c[1], c[2]); }
+    if (carves.some((c) => c[2] < 0)) texPattern = ctx.createPattern(texCanvas, 'no-repeat');
     mmDirty = true; mmLast = -1;
   }
 
@@ -664,6 +678,28 @@
     return mmCanvas;
   }
 
+  // Mud bomb: add soil, and give the new solid pixels a texture (the map texture only covered the original land)
+  function paintMud(x, y, r, refresh = true) {
+    const x0 = Math.max(0, Math.floor(x - r - 4)), x1 = Math.min(MW - 1, Math.ceil(x + r + 4));
+    const y0 = Math.max(0, Math.floor(y - r - 4)), y1 = Math.min(MH - 1, Math.ceil(y + r + 4));
+    const th = theme;
+    for (let py = y0; py <= y1; py++) for (let px = x0; px <= x1; px++) {
+      const i = py * MW + px;
+      if (texPix[i] >>> 24 === 255 || Math.hypot(px - x, py - y) > r + 3) continue; // keep any texture that's already there
+      const n = hash2(px, py, 77), n2 = hash2(px >> 2, py >> 2, 78);
+      const rr = th.under[0] * 0.35 + 72 + n * 22 - n2 * 10, gg = th.under[1] * 0.35 + 50 + n * 16 - n2 * 8, bb = th.under[2] * 0.35 + 30 + n * 10 - n2 * 6; // wet brown, tinted by the map
+      texPix[i] = px32(Math.max(0, Math.min(255, rr)) | 0, Math.max(0, Math.min(255, gg)) | 0, Math.max(0, Math.min(255, bb)) | 0);
+    }
+    const w = x1 - x0 + 1, h = y1 - y0 + 1, img = new ImageData(w, h), out = new Uint32Array(img.data.buffer);
+    for (let py = 0; py < h; py++) out.set(texPix.subarray((y0 + py) * MW + x0, (y0 + py) * MW + x0 + w), py * w);
+    texCanvas.getContext('2d').putImageData(img, x0, y0);
+    if (refresh) texPattern = ctx.createPattern(texCanvas, 'no-repeat');
+  }
+  function applyFill(x, y, r) {
+    const rc = terrain.fill(x, y, r);
+    paintMud(x, y, r);
+    markDirty(rc[0], rc[1], rc[2], rc[3]);
+  }
   function applyCarve(x, y, r, fx) {
     if (fx) {
       const n = Math.min(45, r * 1.3);
@@ -740,6 +776,7 @@
     stopLaser(); stopFlame();
     me.weapon = i;
     me.charging = false; me.charge = 0;
+    weaponToast = 1.4;
     sfx.click();
   }
   function startFire() {
@@ -770,7 +807,7 @@
     const w = WEAPONS[me.weapon];
     if (!me.alive || me.cd[me.weapon] > 0) return;
     me.cd[me.weapon] = w.cooldown;
-    net({ t: 'fire', w: me.weapon, a: me.aim, p: power, x: me.x, y: me.y });
+    net({ t: 'fire', w: me.weapon, a: me.aim, p: power, x: me.x, y: me.y, mx: Math.round(cam.x + mouse.x / zoom), my: Math.round(cam.y + mouse.y / zoom) });
     if (w.key === 'shotgun') { me.vx -= Math.cos(me.aim) * 70; me.vy -= Math.sin(me.aim) * 70; shake = Math.max(shake, 3); }
     if (w.key === 'mg') { me.vx -= Math.cos(me.aim) * 5; shake = Math.max(shake, 1.2); }
     if (w.key === 'sniper') { me.vx -= Math.cos(me.aim) * 90; me.vy -= Math.sin(me.aim) * 60; shake = Math.max(shake, 5); }
@@ -878,6 +915,10 @@
         hitMark = 1; hitKill = !!m.k;
         sfx.hitmark(m.d, !!m.k);
         break;
+      case 'tp': // teleported (or there was no room at the target)
+        if (m.fail) { me.cd[TELEPORT] = 0; noise(0.25, 0.1, 'bandpass', 400, 200, 3); break; }
+        me.x = m.x; me.y = m.y; me.vx = 0; me.vy = 0; resetRope();
+        break;
       case 'hit':
         if (!me.alive) break;
         me.vx += m.vx; me.vy += m.vy;
@@ -977,11 +1018,11 @@
 
     const pseen = new Set();
     for (const q of m.pr) {
-      const [id, type, x, y, vx, vy, fuse, owner] = q;
+      const [id, type, x, y, vx, vy, fuse, owner, flag] = q;
       pseen.add(id);
       let p = projs.get(id);
       if (!p) { p = { id, type, x, y }; projs.set(id, p); }
-      p.tx = x; p.ty = y; p.tvx = vx; p.tvy = vy; p.t = nowT; p.fuse = fuse; p.owner = owner;
+      p.tx = x; p.ty = y; p.tvx = vx; p.tvy = vy; p.t = nowT; p.fuse = fuse; p.owner = owner; p.flag = flag || 0;
     }
     for (const id of projs.keys()) if (!pseen.has(id)) projs.delete(id);
 
@@ -1031,6 +1072,44 @@
         sfx.snipe(m.x, m.y);
         for (let i = 0; i < 10; i++) { const a = m.a + rand(-0.15, 0.15), sp = rand(150, 420); particles.push({ type: 'spark', x: m.x, y: m.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.12, max: 0.12, size: 2, grav: 0, color: '#fff3c0' }); }
         particles.push({ type: 'smoke', x: m.x, y: m.y, vx: Math.cos(m.a) * 40, vy: -8, life: 0.9, max: 0.9, size: 4, grav: 0, color: '220,220,220' });
+        break;
+      }
+      case 'rail': {
+        sfx.rail(m.x, m.y);
+        bolts.push({ pts: [[m.x, m.y], [m.ex, m.ey]], life: 0.35, max: 0.35, color: '#6fb8ff', w: 3 });
+        for (const [x, y] of m.holes || []) applyCarve(x, y, m.r, false);
+        for (let i = 0; i < 14; i++) { const t = Math.random(); particles.push({ type: 'spark', x: m.x + (m.ex - m.x) * t, y: m.y + (m.ey - m.y) * t, vx: rand(-30, 30), vy: rand(-30, 30), life: 0.5, max: 0.5, size: 1.4, grav: 0, color: '#9fd0ff' }); }
+        if (m.id === myId) shake = Math.max(shake, 4);
+        break;
+      }
+      case 'tesla': {
+        sfx.zap(m.pts[0][0], m.pts[0][1], m.pts.length > 2);
+        const pts = [];
+        for (let i = 0; i + 1 < m.pts.length; i++) { // jagged bolt between each pair
+          const [ax, ay] = m.pts[i], [bx, by] = m.pts[i + 1], n = 7;
+          for (let k = 0; k <= n; k++) { const t = k / n, j = k === 0 || k === n ? 0 : rand(-9, 9); pts.push([ax + (bx - ax) * t - ((by - ay) / (Math.hypot(bx - ax, by - ay) || 1)) * j, ay + (by - ay) * t + ((bx - ax) / (Math.hypot(bx - ax, by - ay) || 1)) * j]); }
+        }
+        bolts.push({ pts, life: 0.22, max: 0.22, color: '#9fe8ff', w: 2, jitter: true });
+        break;
+      }
+      case 'tp':
+        sfx.tp(m.x, m.y); sfx.tp(m.ex, m.ey);
+        for (const [x, y, inw] of [[m.x, m.y, 0], [m.ex, m.ey, 1]]) for (let i = 0; i < 18; i++) { const a = Math.random() * TAU, sp = rand(40, 140); particles.push({ type: 'spark', x: x + (inw ? Math.cos(a) * 20 : 0), y: y + (inw ? Math.sin(a) * 20 : 0), vx: Math.cos(a) * sp * (inw ? -0.5 : 1), vy: Math.sin(a) * sp * (inw ? -0.5 : 1), life: 0.45, max: 0.45, size: 1.6, grav: 0, color: `hsl(${rand(180, 320)},90%,70%)` }); }
+        break;
+      case 'airstrike':
+        sfx.siren(m.x, cam.y + H / zoom / 2);
+        strikeMarks.push({ x: m.x, life: 3 });
+        break;
+      case 'vortex': sfx.vortex(m.x, m.y); break;
+      case 'stick': noise(volAt(m.x, m.y) * 0.3, 0.08, 'lowpass', 900, 300, 2); break;
+      case 'beep': bell(volAt(m.x, m.y) * 0.08, 1800, 0.08); break;
+      case 'catch': if (m.id === myId) noise(0.2, 0.05, 'bandpass', 1200, 800, 3); break;
+      case 'bounce': if (Math.random() < 0.7) bell(volAt(m.x, m.y) * 0.05, rand(2400, 3200), 0.06, 0, METAL); break;
+      case 'ricochet': noise(volAt(m.x, m.y) * 0.35, 0.12, 'bandpass', 3200, 900, 2); break;
+      case 'mud': {
+        applyFill(m.x, m.y, m.r);
+        thump(volAt(m.x, m.y) * 0.4, 140, 50, 0.25); noise(volAt(m.x, m.y) * 0.3, 0.2, 'lowpass', 700, 150);
+        for (let i = 0; i < 16; i++) { const a = Math.random() * TAU, sp = rand(60, 200); particles.push({ type: 'debris', x: m.x + Math.cos(a) * m.r, y: m.y + Math.sin(a) * m.r, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 80, life: rand(0.5, 1.2), max: 1.2, size: rand(1.5, 2.8), grav: 1, color: '#6b4a2a' }); }
         break;
       }
       case 'molotov':
@@ -1152,11 +1231,16 @@
     const nowT = performance.now();
     for (const p of projs.values()) {
       const age = Math.min(0.1, (nowT - p.t) / 1000);
-      const g = p.type === 'missile' ? 0 : p.type === 'pellet' ? C.GRAVITY * 0.15 : p.type === 'bullet' ? C.GRAVITY * 0.05 : p.type === 'slug' ? C.GRAVITY * 0.02 : p.type === 'mini' ? C.GRAVITY * 0.25 : C.GRAVITY;
+      const g = p.flag || p.type === 'missile' || p.type === 'ricochet' || p.type === 'boomerang' ? 0 : p.type === 'pellet' ? C.GRAVITY * 0.15 : p.type === 'bullet' ? C.GRAVITY * 0.05 : p.type === 'slug' ? C.GRAVITY * 0.02 : p.type === 'mini' ? C.GRAVITY * 0.25 : p.type === 'drill' ? C.GRAVITY * 0.12 : C.GRAVITY;
       const ex = p.tx + p.tvx * age, ey = p.ty + p.tvy * age + 0.5 * g * age * age;
       if (Math.hypot(ex - p.x, ey - p.y) > 80) { p.x = ex; p.y = ey; }
       const k = Math.min(1, dt * 30);
       p.x += (ex - p.x) * k; p.y += (ey - p.y) * k;
+      if (p.type === 'bomb' && !p.whistled && p.y > cam.y - 200) { p.whistled = true; sfx.whistle(p.x, p.y); }
+      if (p.type === 'drill' && Math.random() < 0.5) particles.push({ type: 'smoke', x: p.x, y: p.y, vx: rand(-8, 8), vy: rand(-10, 0), life: 0.4, max: 0.4, size: 2, grav: 0, color: terrain && terrain.solid(p.x, p.y) ? '140,110,80' : '220,215,210' });
+      if (p.type === 'ricochet' && Math.random() < 0.8) particles.push({ type: 'spark', x: p.x, y: p.y, vx: 0, vy: 0, life: 0.18, max: 0.18, size: 1.6, grav: 0, color: '#b6ff6a' });
+      if (p.type === 'dynamite' && Math.random() < 0.6) particles.push({ type: 'spark', x: p.x + rand(-2, 2), y: p.y - 6, vx: rand(-40, 40), vy: rand(-80, -20), life: 0.2, max: 0.2, size: 1.2, grav: 0.4, color: '#ffd27a' });
+      if (p.type === 'vortex' && p.flag) for (let k = 0; k < 3; k++) { const a = Math.random() * TAU, r = rand(60, WEAPONS[VORTEX].reach); particles.push({ type: 'spark', x: p.x + Math.cos(a) * r, y: p.y + Math.sin(a) * r, vx: -Math.cos(a) * r * 2.2 - Math.sin(a) * 120, vy: -Math.sin(a) * r * 2.2 + Math.cos(a) * 120, life: 0.4, max: 0.4, size: 1.5, grav: 0, color: '#c79bff' }); }
       if (p.type === 'mini' && Math.random() < 0.7) particles.push({ type: 'smoke', x: p.x, y: p.y, vx: rand(-8, 8), vy: rand(-10, 0), life: rand(0.25, 0.5), max: 0.5, size: rand(1.5, 2.8), grav: 0, color: '225,220,215' });
       if ((p.type === 'rocket' || p.type === 'missile') && Math.random() < 0.9) {
         particles.push({ type: 'smoke', x: p.x, y: p.y, vx: rand(-10, 10), vy: rand(-15, 0), life: rand(0.4, 0.8), max: 0.8, size: rand(2.5, 4.5), grav: 0, color: '210,205,200' });
@@ -1256,6 +1340,8 @@
   }
 
   const LASER = WEAPONS.findIndex((w) => w.key === 'laser');
+  const TELEPORT = WEAPONS.findIndex((w) => w.key === 'teleport');
+  const VORTEX = WEAPONS.findIndex((w) => w.key === 'vortex');
   const SNIPER = WEAPONS.findIndex((w) => w.key === 'sniper');
   let beams = [], lastBeamCount = 0;
   function traceLocalBeam() {
@@ -1298,6 +1384,36 @@
       for (const h of humBands) h.bp.frequency.setTargetAtTime(h.f * (on ? wob : 1), t, 0.03);
       if (on && Math.random() < dt * 28) noise(0.12 * Math.max(hum, sizzle), rand(0.01, 0.03), 'highpass', rand(2000, 6000), 1500); // arc crackle
     }
+  }
+  function drawBolts() {
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    for (const b of bolts) {
+      const a = b.life / b.max;
+      for (const [w, al, col] of [[b.w * 3, 0.25, b.color], [b.w, 0.9, b.color], [b.w * 0.4, 1, '#ffffff']]) {
+        ctx.globalAlpha = al * a; ctx.strokeStyle = col; ctx.lineWidth = w;
+        ctx.beginPath(); ctx.moveTo(b.pts[0][0], b.pts[0][1]);
+        for (let i = 1; i < b.pts.length; i++) ctx.lineTo(b.pts[i][0] + (b.jitter ? rand(-1.5, 1.5) : 0), b.pts[i][1] + (b.jitter ? rand(-1.5, 1.5) : 0));
+        ctx.stroke();
+      }
+    }
+    ctx.globalAlpha = 1;
+    for (const s of strikeMarks) { // airstrike incoming: dashed line from the sky and a blinking target where it'll land
+      const a = Math.min(1, s.life), blink = Math.sin(time * 18) > 0 ? 1 : 0.45;
+      if (s.gy === undefined) { s.gy = C.MAP_H; for (let y = 0; y < C.MAP_H; y += 4) if (terrain.solid(s.x, y)) { s.gy = y; break; } }
+      ctx.strokeStyle = `rgba(255,70,50,${0.45 * a * blink})`; ctx.lineWidth = 2; ctx.setLineDash([8, 8]);
+      ctx.beginPath(); ctx.moveTo(s.x, Math.min(cam.y, s.gy)); ctx.lineTo(s.x, s.gy); ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = `rgba(255,70,50,${0.9 * a * blink})`; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.ellipse(s.x, s.gy - 2, 70, 14, 0, 0, TAU); ctx.stroke();
+      ctx.fillStyle = `rgba(255,70,50,${0.9 * a * blink})`; ctx.font = 'bold 11px system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('⚠ AIRSTRIKE', s.x, s.gy - 22);
+    }
+  }
+  function updateBolts(dt) {
+    for (const b of bolts) b.life -= dt;
+    bolts = bolts.filter((b) => b.life > 0);
+    for (const s of strikeMarks) s.life -= dt;
+    strikeMarks = strikeMarks.filter((s) => s.life > 0);
+    if (weaponToast > 0) weaponToast -= dt;
   }
   function drawBeams() {
     ctx.lineCap = 'round';
@@ -1354,9 +1470,8 @@
     ['rope', 'Shoot / release rope', []],
     ['prev', 'Previous weapon', ['KeyQ']],
     ['next', 'Next weapon', ['KeyE']],
-    ['w1', 'Bazooka', ['Digit1']], ['w2', 'Grenade', ['Digit2']], ['w3', 'Shotgun', ['Digit3']],
-    ['w4', 'Cluster bomb', ['Digit4']], ['w5', 'Guided missile', ['Digit5']], ['w6', 'Laser', ['Digit6']], ['w7', 'Machine gun', ['Digit7']], ['w8', 'Flamethrower', ['Digit8']],
-    ['w9', 'Sniper rifle', ['Digit9']], ['w10', 'Rocket pod', ['Digit0']], ['w11', 'Molotov', ['Minus']],
+    // weapon keys: each one cycles through its column of the weapon grid (1: Bazooka → Molotov → Dynamite …)
+    ...Array.from({ length: 10 }, (_, k) => ['w' + (k + 1), WEAPONS.filter((_, i) => i % 10 === k).map((w) => w.name).join(' / '), ['Digit' + ((k + 1) % 10)]]),
     ['botAdd', 'Add a bot', ['KeyB']],
     ['botDel', 'Remove a bot', ['KeyN']],
     ['help', 'Show / hide help', ['KeyH']],
@@ -1395,7 +1510,10 @@
     else if (id === 'rope') toggleRope();
     else if (id === 'prev') selectWeapon(me.weapon - 1);
     else if (id === 'next') selectWeapon(me.weapon + 1);
-    else if (/^w\d+$/.test(id)) selectWeapon(+id.slice(1) - 1);
+    else if (/^w\d+$/.test(id)) {
+      const k = +id.slice(1) - 1, col = WEAPONS.map((_, i) => i).filter((i) => i % 10 === k);
+      if (col.length) selectWeapon(col[(col.indexOf(me.weapon) + 1) % col.length]);
+    }
     else if (id === 'botAdd') net({ t: 'bots', d: 1 });
     else if (id === 'botDel') net({ t: 'bots', d: -1 });
     else if (id === 'help') { showHelp = !showHelp; helpTimer = 1e9; }
@@ -1693,6 +1811,53 @@
       ctx.fillStyle = '#4a5058'; ctx.fillRect(8, -0.8, 11, 1.4);
       ctx.fillStyle = '#1d2024'; ctx.fillRect(1, -4.2, 7, 2.2);
       ctx.fillStyle = '#7fe0ff'; ctx.fillRect(7.2, -3.8, 1, 1.4);
+    } else if (key === 'mine') {
+      ctx.fillStyle = '#3d4248'; ctx.beginPath(); ctx.ellipse(8, 1, 6, 3.4, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#ff3b2f'; ctx.beginPath(); ctx.arc(8, -2.4, 1.2, 0, TAU); ctx.fill();
+    } else if (key === 'sticky') {
+      ctx.fillStyle = '#7ec850'; ctx.beginPath(); ctx.arc(9, 0, 4, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#ff4a3a'; ctx.fillRect(8.2, -0.8, 1.6, 1.6);
+    } else if (key === 'rail') {
+      ctx.fillStyle = '#2b2f36'; ctx.fillRect(-6, -2.5, 22, 5);
+      ctx.fillStyle = '#4fa3ff'; ctx.fillRect(-2, -1, 16, 2);
+      ctx.fillStyle = '#1b1e22'; ctx.fillRect(-1, 2, 3, 3);
+    } else if (key === 'airstrike') {
+      ctx.fillStyle = '#4b5059'; ctx.fillRect(1, -3, 10, 6);
+      ctx.fillStyle = '#ff3b2f'; ctx.fillRect(10, -3.5, 3, 3);
+      ctx.strokeStyle = '#9aa3ad'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(12, -0.5); ctx.lineTo(14, -6); ctx.stroke();
+    } else if (key === 'drill') {
+      ctx.fillStyle = '#5d6470'; ctx.fillRect(-5, -2.5, 12, 5);
+      ctx.fillStyle = '#e0b43a'; ctx.beginPath(); ctx.moveTo(7, -3); ctx.lineTo(15, 0); ctx.lineTo(7, 3); ctx.fill();
+    } else if (key === 'boomerang') {
+      ctx.strokeStyle = '#c98a3a'; ctx.lineWidth = 2.6; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(3, 4); ctx.lineTo(9, -3); ctx.lineTo(15, 4); ctx.stroke();
+    } else if (key === 'vortex') {
+      ctx.fillStyle = '#4a2d7a'; ctx.beginPath(); ctx.arc(9, 0, 4, 0, TAU); ctx.fill();
+      ctx.strokeStyle = '#c79bff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(9, 0, 2.2, time * 6, time * 6 + 4); ctx.stroke();
+    } else if (key === 'tesla') {
+      ctx.fillStyle = '#6b4f2a'; ctx.fillRect(-4, -2, 9, 4);
+      ctx.fillStyle = '#b87333'; for (let k = 0; k < 4; k++) ctx.fillRect(5 + k * 2.2, -2.5, 1.4, 5);
+      ctx.fillStyle = '#9fe8ff'; ctx.beginPath(); ctx.arc(15, 0, 1.8 + Math.random() * 0.6, 0, TAU); ctx.fill();
+    } else if (key === 'teleport') {
+      ctx.fillStyle = '#d8dde3'; ctx.fillRect(-2, -2.5, 11, 5);
+      ctx.fillStyle = `hsl(${(time * 200) % 360},90%,65%)`; ctx.beginPath(); ctx.arc(12, 0, 3, 0, TAU); ctx.fill();
+    } else if (key === 'dynamite') {
+      ctx.fillStyle = '#c8322a'; ctx.fillRect(3, -2.5, 11, 5);
+      ctx.fillStyle = '#e8dcc0'; ctx.fillRect(6, -2.5, 1.2, 5); ctx.fillRect(10, -2.5, 1.2, 5);
+      ctx.fillStyle = '#ffd24a'; ctx.beginPath(); ctx.arc(15.5, -3.5, 1.2 + Math.random() * 0.6, 0, TAU); ctx.fill();
+    } else if (key === 'mudball') {
+      ctx.fillStyle = '#6b4a2a'; ctx.beginPath(); ctx.arc(9, 0, 4.2, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#8a6438'; ctx.beginPath(); ctx.arc(7.8, -1.2, 1.7, 0, TAU); ctx.fill();
+    } else if (key === 'ricochet') {
+      ctx.fillStyle = '#39424d'; ctx.fillRect(-3, -2, 13, 4);
+      ctx.fillStyle = '#b6ff6a'; ctx.fillRect(10, -1.5, 3, 3);
+      ctx.fillStyle = '#20262c'; ctx.fillRect(0, 2, 3, 3);
+    } else if (key === 'hopper') {
+      ctx.fillStyle = '#e07a1f'; ctx.beginPath(); ctx.arc(9, 0, 4, 0, TAU); ctx.fill();
+      ctx.strokeStyle = '#5a2c08'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(5, 0); ctx.lineTo(13, 0); ctx.stroke();
+    } else if (key === 'caltrops') {
+      ctx.strokeStyle = '#c9ced6'; ctx.lineWidth = 1.3;
+      for (const [cx, cy] of [[6, 1], [11, -1], [12, 3]]) for (let k = 0; k < 3; k++) { const a = (k * TAU) / 3 + cx; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * 2.8, cy + Math.sin(a) * 2.8); ctx.stroke(); }
     } else if (key === 'molotov') {
       ctx.fillStyle = 'rgba(90,140,60,0.9)'; ctx.fillRect(4, -2.6, 7, 5.2); // bottle
       ctx.fillRect(11, -1.2, 3, 2.4);
@@ -1887,6 +2052,61 @@
       ctx.rotate(Math.atan2(p.tvy, p.tvx));
       ctx.fillStyle = 'rgba(255,255,255,0.35)'; ctx.fillRect(-60, -0.5, 60, 1);
       ctx.fillStyle = '#ffffff'; ctx.fillRect(-4, -1, 6, 2);
+    } else if (p.type === 'mine') {
+      ctx.fillStyle = '#3d4248'; ctx.beginPath(); ctx.ellipse(0, 0, 5, 3, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#5f666e'; ctx.fillRect(-3, -3.5, 6, 1.5);
+      ctx.fillStyle = p.flag === 2 ? (Math.sin(time * 9) > 0 ? '#ff3b2f' : '#5a1410') : '#7fdc6a';
+      ctx.beginPath(); ctx.arc(0, -3.3, 1.1, 0, TAU); ctx.fill();
+    } else if (p.type === 'sticky') {
+      ctx.fillStyle = '#7ec850'; ctx.beginPath(); ctx.arc(0, 0, 3.6, 0, TAU); ctx.fill();
+      ctx.fillStyle = 'rgba(160,255,120,0.6)'; ctx.beginPath(); ctx.arc(-1, -1, 1.4, 0, TAU); ctx.fill();
+      ctx.fillStyle = Math.sin(time * (p.fuse >= 0 && p.fuse < 0.8 ? 40 : 14)) > 0 ? '#ff4a3a' : '#5a1410'; ctx.fillRect(-0.8, -0.8, 1.6, 1.6);
+    } else if (p.type === 'bomb') {
+      ctx.rotate(Math.atan2(p.tvy, p.tvx));
+      ctx.fillStyle = '#4b5059'; ctx.beginPath(); ctx.ellipse(0, 0, 5.5, 2.8, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#2e3238'; ctx.fillRect(-7.5, -2.6, 2.5, 5.2);
+    } else if (p.type === 'drill') {
+      ctx.rotate(Math.atan2(p.tvy, p.tvx));
+      ctx.fillStyle = '#7d858f'; ctx.fillRect(-6, -2.2, 8, 4.4);
+      ctx.fillStyle = '#e0b43a'; ctx.beginPath(); ctx.moveTo(2, -2.6); ctx.lineTo(8, 0); ctx.lineTo(2, 2.6); ctx.fill();
+      ctx.strokeStyle = '#8a6a1a'; ctx.lineWidth = 0.7; const sh = (time * 40) % 2;
+      for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(2.5 + k * 2 + sh, -2 + k * 0.6); ctx.lineTo(3.5 + k * 2 + sh, 2 - k * 0.6); ctx.stroke(); }
+    } else if (p.type === 'boomerang') {
+      ctx.rotate(time * 22);
+      ctx.strokeStyle = '#c98a3a'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(-6, 3); ctx.lineTo(0, -2); ctx.lineTo(6, 3); ctx.stroke();
+    } else if (p.type === 'vortex') {
+      if (p.flag) {
+        const r = 10 + Math.sin(time * 12) * 2;
+        const g = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 3);
+        g.addColorStop(0, 'rgba(10,0,20,1)'); g.addColorStop(0.35, 'rgba(60,20,110,0.8)'); g.addColorStop(1, 'rgba(140,90,255,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, r * 3, 0, TAU); ctx.fill();
+        ctx.strokeStyle = 'rgba(200,160,255,0.7)'; ctx.lineWidth = 1.2;
+        for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(0, 0, r * (1 + k * 0.6), time * (6 - k) + k, time * (6 - k) + k + 2.2); ctx.stroke(); }
+      } else {
+        ctx.fillStyle = '#4a2d7a'; ctx.beginPath(); ctx.arc(0, 0, 3.6, 0, TAU); ctx.fill();
+        ctx.strokeStyle = '#c79bff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(0, 0, 2, time * 10, time * 10 + 4); ctx.stroke();
+      }
+    } else if (p.type === 'dynamite') {
+      ctx.rotate(Math.atan2(p.tvy, p.tvx) * 0.3);
+      ctx.fillStyle = '#c8322a'; ctx.fillRect(-5, -2, 10, 4);
+      ctx.fillStyle = '#e8dcc0'; ctx.fillRect(-2, -2, 1.2, 4); ctx.fillRect(1, -2, 1.2, 4);
+      ctx.strokeStyle = '#ddd'; ctx.lineWidth = 0.8; ctx.beginPath(); ctx.moveTo(4, -1); ctx.lineTo(6, -4); ctx.stroke();
+      if (p.fuse >= 0) { ctx.font = 'bold 7px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.fillText(Math.ceil(p.fuse), 0, -7); }
+    } else if (p.type === 'mudball') {
+      ctx.fillStyle = '#6b4a2a'; ctx.beginPath(); ctx.arc(0, 0, 4, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#8a6438'; ctx.beginPath(); ctx.arc(-1.2, -1.2, 1.6, 0, TAU); ctx.fill();
+    } else if (p.type === 'ricochet') {
+      ctx.fillStyle = 'rgba(182,255,106,0.35)'; ctx.beginPath(); ctx.arc(0, 0, 5, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#eaffc8'; ctx.beginPath(); ctx.arc(0, 0, 2.2, 0, TAU); ctx.fill();
+    } else if (p.type === 'hopper') {
+      ctx.rotate(time * 8);
+      ctx.fillStyle = '#e07a1f'; ctx.beginPath(); ctx.arc(0, 0, 3.8, 0, TAU); ctx.fill();
+      ctx.strokeStyle = '#5a2c08'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(-3.8, 0); ctx.lineTo(3.8, 0); ctx.stroke();
+    } else if (p.type === 'spike') {
+      ctx.rotate(p.id * 1.3 + (p.flag ? 0 : time * 12));
+      ctx.strokeStyle = '#c9ced6'; ctx.lineWidth = 1.2;
+      for (let k = 0; k < 3; k++) { const a = (k * TAU) / 3; ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(Math.cos(a) * 3.5, Math.sin(a) * 3.5); ctx.stroke(); }
     } else if (p.type === 'molotov') {
       ctx.rotate(time * 14 + p.id);
       ctx.fillStyle = 'rgba(90,140,60,0.95)'; ctx.fillRect(-3.5, -2.4, 6, 4.8); ctx.fillRect(2.5, -1.1, 2.5, 2.2);
@@ -2100,6 +2320,13 @@
     if (me.alive) {
       if (me.weapon === SNIPER) drawSight(me.x, me.y, me.aim, true);
       drawNinja(me.x, me.y, me.color, me.aim, me.facing, me.weapon, me.charging ? me.charge : 0, me.walkPhase, me.vx);
+      if (weaponToast > 0) {
+        ctx.globalAlpha = Math.min(1, weaponToast * 2);
+        ctx.font = 'bold 9px system-ui, sans-serif'; ctx.textAlign = 'center';
+        ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(WEAPONS[me.weapon].name, me.x + 0.7, me.y - 23.3);
+        ctx.fillStyle = '#ffd59a'; ctx.fillText(WEAPONS[me.weapon].name, me.x, me.y - 24);
+        ctx.globalAlpha = 1;
+      }
       // aim guide
       ctx.fillStyle = 'rgba(255,255,255,0.35)';
       for (let i = 0; i < 4; i++) {
@@ -2110,6 +2337,7 @@
 
     for (const p of projs.values()) drawProjectile(p);
     drawBeams();
+    drawBolts();
     drawParticles();
     drawWater(camX - 10, camX + vw + 10, camY + vh, true);
 
@@ -2165,9 +2393,13 @@
     }
 
     // HP + weapons panel (bottom-left)
-    const px = 16, py = H - 86;
+    // weapon grid: one column per number key (pressing it again goes down the column)
+    const rows = Math.ceil(WEAPONS.length / 10), SW = 44, SH = 30, panelH = Math.max(70, rows * (SH + 3) + 14);
+    const px = 16, py = H - panelH - 16;
     ctx.fillStyle = 'rgba(12,10,26,0.7)';
-    roundRect(px, py, 170 + WEAPONS.length * 54, 70, 10); ctx.fill();
+    roundRect(px, py, 170 + 10 * (SW + 3) + 6, panelH, 10); ctx.fill();
+    ctx.fillStyle = '#ffd59a'; ctx.font = 'bold 11px system-ui, sans-serif'; ctx.textAlign = 'left';
+    if (panelH > 80) ctx.fillText(WEAPONS[me.weapon].name, px + 12, py + 78);
     ctx.font = 'bold 13px system-ui, sans-serif'; ctx.textAlign = 'left';
     ctx.fillStyle = me.color; ctx.fillText(me.name, px + 12, py + 20);
     const hpw = 130, hp = me.alive ? me.hp : 0;
@@ -2185,36 +2417,26 @@
     ctx.fillStyle = '#b8afcf'; ctx.textAlign = 'right';
     ctx.fillText(`K ${me.kills}  D ${me.deaths}`, px + 152, py + 20); ctx.textAlign = 'left';
     for (let i = 0; i < WEAPONS.length; i++) {
-      const bx = px + 160 + i * 54, by = py + 10;
+      const bx = px + 166 + (i % 10) * (SW + 3), by = py + 7 + Math.floor(i / 10) * (SH + 3);
       const sel = i === me.weapon;
       ctx.fillStyle = sel ? 'rgba(255,179,71,0.25)' : 'rgba(255,255,255,0.06)';
-      roundRect(bx, by, 48, 50, 6); ctx.fill();
+      roundRect(bx, by, SW, SH, 5); ctx.fill();
       if (sel) { ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 1.5; ctx.stroke(); }
       ctx.save();
-      ctx.translate(bx + 22, by + 22);
-      ctx.scale(1.6, 1.6);
+      ctx.translate(bx + 14, by + 13);
+      ctx.scale(1.15, 1.15);
       drawWeapon(i, 0, 1);
       ctx.restore();
       ctx.fillStyle = sel ? '#ffd59a' : '#9a92b0';
-      ctx.font = '9px system-ui, sans-serif'; ctx.textAlign = 'center';
-      ctx.fillText({ cluster: 'Cluster', missile: 'Missile', mg: 'MG', flame: 'Flamer', sniper: 'Sniper', rockets: 'Rockets' }[WEAPONS[i].key] || WEAPONS[i].name, bx + 24, by + 44);
-      ctx.textAlign = 'left'; ctx.fillText(i === 10 ? '-' : String((i + 1) % 10), bx + 4, by + 11);
-      if (WEAPONS[i].stream) { // fuel
-        ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(bx + 4, by + 46, 40, 3);
-        ctx.fillStyle = (me.fuel ?? 1) < 0.1 ? '#ff5b4a' : '#ff9a3c'; ctx.fillRect(bx + 4, by + 46, 40 * (me.fuel ?? 1), 3);
-      }
-      if (WEAPONS[i].mag) { // heat bar
-        const [h, lock] = heatOf(i);
-        ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(bx + 4, by + 46, 40, 3);
-        ctx.fillStyle = lock ? (Math.floor(time * 8) % 2 ? '#ff5b4a' : '#7a1a12') : `rgb(255,${Math.round(210 - 150 * h)},${Math.round(90 - 60 * h)})`;
-        ctx.fillRect(bx + 4, by + 46, 40 * h, 3);
-      }
-      if (WEAPONS[i].continuous) {
-        ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(bx + 4, by + 46, 40, 3);
-        ctx.fillStyle = me.laserEnergy < 0.1 ? '#ff5b4a' : '#5ff0ff'; ctx.fillRect(bx + 4, by + 46, 40 * me.laserEnergy, 3);
-      }
+      ctx.font = '8px system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(WEAPONS[i].short || WEAPONS[i].name, bx + SW / 2, by + SH - 3);
+      if (i < 10) { ctx.textAlign = 'left'; ctx.fillText(String((i + 1) % 10), bx + 3, by + 8); }
+      const bar = (f, col) => { ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(bx + 3, by + SH - 2, SW - 6, 2); ctx.fillStyle = col; ctx.fillRect(bx + 3, by + SH - 2, (SW - 6) * f, 2); };
+      if (WEAPONS[i].stream) bar(me.fuel ?? 1, (me.fuel ?? 1) < 0.1 ? '#ff5b4a' : '#ff9a3c');
+      if (WEAPONS[i].mag) { const [h, lock] = heatOf(i); bar(h, lock ? (Math.floor(time * 8) % 2 ? '#ff5b4a' : '#7a1a12') : `rgb(255,${Math.round(210 - 150 * h)},${Math.round(90 - 60 * h)})`); }
+      if (WEAPONS[i].continuous) bar(me.laserEnergy, me.laserEnergy < 0.1 ? '#ff5b4a' : '#5ff0ff');
       const cdf = WEAPONS[i].cooldown ? me.cd[i] / WEAPONS[i].cooldown : 0;
-      if (cdf > 0) { ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(bx, by + 50 * (1 - cdf), 48, 50 * cdf); }
+      if (cdf > 0) { ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(bx, by + SH * (1 - cdf), SW, SH * cdf); }
     }
 
     // scoreboard (top-right)
@@ -2322,7 +2544,7 @@
       const fl = me.gemFlash || 0; me.gemFlash = Math.max(0, fl - 1 / 40);
       ctx.textAlign = 'left'; ctx.font = `bold ${16 + Math.round(fl * 8)}px system-ui, sans-serif`;
       ctx.fillStyle = fl > 0 ? `rgb(${Math.round(127 + 128 * fl)},247,255)` : '#7ff7ff';
-      ctx.fillText(`◆ ${me.gems || 0} / ${harvestTarget}`, 16 + 12, H - 96);
+      ctx.fillText(`◆ ${me.gems || 0} / ${harvestTarget}`, 16 + 12, H - Math.max(70, Math.ceil(WEAPONS.length / 10) * 33 + 14) - 26);
     }
     if (gameMode === 'ctf') {
       const y0 = roundEndAt ? 48 : 10;
@@ -2380,7 +2602,7 @@
     // help
     if (showHelp) {
       const k = keyLabel;
-      const lines = ['Mouse: aim', 'LMB: fire (hold = power)', 'RMB: shoot / release rope', `${k('left')} ${k('right')}: walk · swing`, `${k('up')} ${k('down')}: climb rope · jump`, `${k('jump')}: jump / let go`, `${k('jet')} (hold): jetpack`, `${k('dig')} / middle mouse: dig`, `${k('prev')} ${k('next')}, wheel: weapon`, `${k('botAdd')} ${k('botDel')}: add / remove bot`, `${k('keys')} / Esc: key config`, `${k('help')}: hide help`];
+      const lines = ['Mouse: aim', 'LMB: fire (hold = power)', 'RMB: shoot / release rope', `${k('left')} ${k('right')}: walk · swing`, `${k('up')} ${k('down')}: climb rope · jump`, `${k('jump')}: jump / let go`, `${k('jet')} (hold): jetpack`, `${k('dig')} / middle mouse: dig`, `${k('prev')} ${k('next')}, wheel: weapon`, '1…0 (press again): next row of weapons', `${k('botAdd')} ${k('botDel')}: add / remove bot`, `${k('keys')} / Esc: key config`, `${k('help')}: hide help`];
       const hw = 215, hh = lines.length * 16 + 14, hx = W - hw - 16, hy = H - hh - 16;
       ctx.globalAlpha = clamp(helpTimer, 0, 1);
       ctx.fillStyle = 'rgba(12,10,26,0.6)';
@@ -2435,6 +2657,7 @@
       updateBeams(dt);
       updateFlameFx(dt);
       updateJetFx(dt);
+      updateBolts(dt);
       updateParticles(dt);
       updateCamera(dt);
       sendAcc += dt;

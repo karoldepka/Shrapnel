@@ -23,7 +23,7 @@ Open http://localhost:3000. Other players on your network join with the `network
 | Space | Jump, or let go of the rope (you keep your momentum) |
 | Left Shift / J (hold) | Jetpack: fly up and steer. Burns fuel (gauge next to your HP), refuels fast on the ground and slowly in the air. Works on the rope too |
 | X (or F) / middle mouse | Dig toward the cursor. You push forward into the hole as you dig. |
-| 1–9, 0, -, Q/E, mouse wheel | Switch weapon (0 = the 10th, the rocket pod; - = the molotov) |
+| 1–9, 0, Q/E, mouse wheel | Switch weapon. The weapons sit in a grid with one column per number key: press a number again to go down its column (e.g. 1 → Bazooka, Molotov, Dynamite) |
 | B / N | Add / remove a bot |
 | H | Toggle the help box |
 | Esc / K | Open the menu: match and map settings, and key bindings. Click a key slot and press a key to rebind it, or pick a preset (WASD, ESDF, arrows). Bindings are saved in the browser. |
@@ -34,13 +34,27 @@ Open http://localhost:3000. Other players on your network join with the `network
 - **Grenade**: bounces and has a 2.6 s fuse.
 - **Shotgun**: 6 pellets. Hold the button to keep firing.
 - **Cluster bomb**: on its fuse it bursts into 6 bomblets.
-- **Guided missile**: steers toward your mouse cursor for 6 s, and the camera follows it. Hold the button to fire again as soon as it reloads.
+- **Guided missile**: steers toward your mouse cursor for 6 s (how sharply it turns is a Weapons setting; default 2× the classic rate), and the camera follows it. Hold the button to fire again as soon as it reloads.
 - **Laser**: a continuous beam while you hold the button. It drains an energy bar and burns tunnels through terrain.
 - **Flamethrower**: a short-range stream of fire while you hold the button. It drains a fuel tank that refills when you stop. Anyone caught in it catches fire and keeps burning for 2 s. Flames stop on rock and scorch it a little.
 - **Machine gun**: fires about 12 rounds a second while you hold the button. Each bullet does 4 damage on a direct hit and chips the rock. A heat bar fills as you fire; if it overheats, the gun locks until it cools down.
 - **Sniper rifle**: a near-instant heavy slug (58 damage) with a laser sight. Hits above the shoulders are headshots (x1.6). Other players see your sight line faintly. The camera looks further ahead while it is selected.
 - **Rocket pod**: rapid little rockets with a small blast. A salvo of 10 overheats it.
 - **Molotov**: a thrown bottle (hold to throw further) that shatters on impact and splashes burning fuel. The puddles fall, stick to the ground and burn for about 5 s, hurting and igniting anyone who stands in them, including you. They fall again if the ground under them is blown away, and go out in water.
+- **Land mine**: thrown; sticks where it lands, arms after a second (the light turns red) and goes off when an enemy comes close. Up to 4 each; a 5th sets off your oldest.
+- **Sticky bomb**: sticks to the first thing it touches, terrain or a player, and blows up after 2.2 s.
+- **Railgun**: an instant slug that goes straight through terrain (drilling a thin tunnel) and through every player on the line. Only steel stops it.
+- **Airstrike**: bombs rain down onto the cursor's position. Everyone sees a warning marker and hears the whistle first. Long cooldown.
+- **Drill missile**: bores through soil and stone for about a second, then explodes (or when it hits someone).
+- **Boomerang**: curves out and comes back to you, hitting everyone it passes.
+- **Vortex grenade**: bounces, then opens a vortex that pulls in players and crystals for 2 s before imploding.
+- **Tesla coil**: lightning to the nearest enemy you're aiming roughly at, chaining on to two more nearby.
+- **Teleporter**: jump to the cursor (up to 650 px away, into free space).
+- **Dynamite**: a short throw, a 3 s fuse and a huge blast.
+- **Mud bomb**: splats a ball of fresh dirt: build walls and bridges, plug tunnels, bury people.
+- **Ricochet**: a fast bolt that bounces off walls up to 5 times. It can hit you too.
+- **Hopper**: hops along the ground, popping at every bounce, with a bigger bang at the end.
+- **Caltrops**: a fan of spikes that settle on the ground and hurt whoever steps on them.
 
 Health crates parachute in now and then (+40 HP). Optional armor pickups (+50 armor, absorbs 60% of damage) and health regeneration are match settings. Falling in the water (or lava) kills you. If someone hit you shortly before, the kill counts for them. You respawn after 1 s.
 
@@ -62,7 +76,7 @@ Terrain comes in four materials: soil, stone (explosions only take half a bite o
 
 ## Bots
 
-The first player to join chooses the mode, the bot count (0–50) and bot skill. In game, anyone can press B or N to add or remove a bot. The `BOTS` env var sets the default count. Bots run on the server with the same physics as players. They pick a weapon for the situation: shotgun or machine gun up close, laser or guided missile at long range with a clear line of sight, and bouncing grenades or cluster bombs when the target is behind cover. They aim artillery by simulating shots against the real terrain, swing on the rope, and dig for crystals in Harvester. In Capture the flag they attack, defend, escort and return flags. Many bots need CPU: the server logs `[perf]` lines when its 60 Hz tick gets slow.
+The first player to join chooses the mode, the bot count (0–50) and bot skill. In game, anyone can press B or N to add or remove a bot. The `BOTS` env var sets the default count. Bots run on the server with the same physics as players. They pick a weapon for the situation: shotgun, tesla or machine gun up close, laser, railgun or guided missile at long range with a clear line of sight, the railgun or drill missile straight through the ground, bouncing grenades or cluster bombs when the target is behind cover, and now and then a molotov or an airstrike. When stuck they teleport toward their goal. They aim artillery by simulating shots against the real terrain, swing on the rope, and dig for crystals in Harvester. In Capture the flag they attack, defend, escort and return flags. Many bots need CPU: the server logs `[perf]` lines when its 60 Hz tick gets slow.
 
 ## Docker
 
