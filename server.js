@@ -43,9 +43,9 @@ let seed, terrain, carves, style = -1, mapStart = Date.now();
 // change them from the in-game menu. Changing a `map` setting (mode, style, land...) starts a new round.
 let cfg = S.cleanSettings({});
 let mode = cfg.mode;
-const GEM_GRAB = 38;   // pickup distance from a player's centre
-const GEM_MAGNET = 100; // loose crystals closer than this fly to the player
-const BIG_GRAB = 56, BIG_MAGNET = 140; // big crystals are easier to grab
+const GEM_GRAB = 50;   // pickup distance from a player's centre
+const GEM_MAGNET = 130; // loose crystals closer than this fly to the player
+const BIG_GRAB = 72, BIG_MAGNET = 180; // big crystals are easier to grab
 let roundOverAt = 0;
 let roundStart = Date.now(), roundEndAt = 0;
 const TEAM_COLORS = ['#e8453c', '#3d8bfd'], TEAM_NAMES = ['Red', 'Blue'];
@@ -316,7 +316,10 @@ function updateGems(dt) {
   for (const g of gems) {
     if (g.dead) continue;
     if (g.embedded) {
-      if (terrain.solid(g.x, g.y)) continue;
+      // shallow crystals pop out when you stand right next to them (no need to dig the last bit)
+      let close = false;
+      for (const p of players.values()) if (p.alive && Math.hypot(p.x - g.x, p.y - g.y) < 24) { close = true; break; }
+      if (terrain.solid(g.x, g.y) && !close) continue;
       g.embedded = false; g.vx = rand(-40, 40); g.vy = -80; g.age = 0; // dug free
     }
     g.age = (g.age || 0) + dt;
@@ -335,7 +338,7 @@ function updateGems(dt) {
       broadcast({ t: 'fx', k: 'splash', x: g.x, y: C.WATER_Y });
       continue;
     }
-    if (g.age < 0.3) continue;
+    if (g.age < 0.15) continue;
     // magnet: loose crystals close to a player fly to them
     const big = g.v >= 3, grab = big ? BIG_GRAB : GEM_GRAB;
     let near = null, nd = big ? BIG_MAGNET : GEM_MAGNET;
