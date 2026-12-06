@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shrapnel</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #12142a; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #f4ecdf; user-select: none; }
+    #game { display: block; width: 100vw; height: 100vh; cursor: none; }
+    #join {
+      position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(ellipse at 50% 30%, rgba(60, 40, 90, 0.85), rgba(10, 10, 25, 0.95));
+    }
+    #join.hidden { display: none; }
+    .panel { width: min(440px, 92vw); padding: 32px 32px 24px; background: rgba(20, 18, 38, 0.9); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5); }
+    h1 { margin: 0 0 4px; font-size: 44px; letter-spacing: 6px; font-weight: 900; color: #ffb347; text-shadow: 0 3px 0 #7a3b12, 0 0 24px rgba(255, 140, 50, 0.35); }
+    .sub { margin: 0 0 22px; color: #a99fc0; font-size: 14px; }
+    label { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: 1.5px; color: #a99fc0; margin: 14px 0 6px; }
+    input[type=text] { width: 100%; padding: 10px 12px; font-size: 16px; border-radius: 8px; border: 1px solid #3c3658; background: #0f0e1f; color: #fff; outline: none; }
+    input[type=text]:focus { border-color: #ffb347; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    select { width: 100%; padding: 9px 10px; font-size: 15px; border-radius: 8px; border: 1px solid #3c3658; background: #0f0e1f; color: #fff; outline: none; }
+    .hint { margin: 6px 0 0; font-size: 11px; color: #7d7495; }
+    #colors { display: flex; gap: 8px; flex-wrap: wrap; }
+    .swatch { width: 32px; height: 32px; border-radius: 50%; cursor: pointer; border: 3px solid transparent; transition: transform 0.1s; }
+    .swatch:hover { transform: scale(1.1); }
+    .swatch.sel { border-color: #fff; }
+    button { margin-top: 22px; width: 100%; padding: 12px; font-size: 18px; font-weight: 800; letter-spacing: 2px; border: 0; border-radius: 8px; cursor: pointer; background: linear-gradient(#ffb347, #ff7b29); color: #2a1406; }
+    button:hover { filter: brightness(1.08); }
+    button:disabled { filter: grayscale(1); cursor: default; }
+    #status { min-height: 18px; margin-top: 10px; font-size: 13px; color: #ff8a80; text-align: center; }
+    .controls { margin-top: 18px; display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; font-size: 13px; color: #c9c0dd; }
+    .controls b { color: #ffd59a; font-weight: 600; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="join">
+    <div class="panel">
+      <h1>SHRAPNEL</h1>
+      <p class="sub">Real-time ninja-rope artillery. Swing, aim, blow up your friends.</p>
+      <label for="name">Name</label>
+      <input id="name" type="text" maxlength="16" placeholder="Ninja" autocomplete="off">
+      <label>Color</label>
+      <div id="colors"></div>
+      <label for="mode">Mode</label>
+      <select id="mode"><option value="dm">Deathmatch</option><option value="harvest">Harvester — dig up crystals, first to 30 wins</option></select>
+      <div class="row">
+        <div><label for="bots">Bots</label>
+          <select id="bots"><option>0</option><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option></select></div>
+        <div><label for="diff">Bot skill</label>
+          <select id="diff"><option value="easy">Easy</option><option value="normal" selected>Normal</option><option value="hard">Hard</option></select></div>
+      </div>
+      <p class="hint">Mode and bot settings apply if you are the first player on the server.</p>
+      <button id="play">PLAY</button>
+      <div id="status"></div>
+      <div class="controls">
+        <b>Mouse</b><span>Aim weapon &amp; rope</span>
+        <b>Left click</b><span>Fire (hold to charge)</span>
+        <b>Right click</b><span>Shoot / release ninja rope</span>
+        <b>A / D</b><span>Walk · swing on rope</span>
+        <b>W / S</b><span>Climb / descend rope (W jumps on ground)</span>
+        <b>Space</b><span>Jump · let go of rope</span>
+        <b>F / Middle click</b><span>Dig toward the cursor</span>
+        <b>1–6 / Wheel</b><span>Switch weapon</span>
+        <b>B / N</b><span>Add / remove a bot</span>
+      </div>
+    </div>
+  </div>
+  <script src="shared.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>
