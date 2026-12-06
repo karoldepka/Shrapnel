@@ -60,9 +60,13 @@ const powers = [];
 let nextPowerId = 1;
 const barrels = [];
 let nextBarrelId = 1;
+const sentries = [];
+let nextSentryId = 1;
+const rollers = [];
+let nextRollerId = 1;
 let windBase = 0, wind = 0; // px/s² sideways push on thrown and launched things
 
-const mapOpts = () => ({ cover: cfg.cover, land: cfg.land, hard: cfg.hard, water: cfg.water, roof: cfg.roof, movers: cfg.movers, rocks: cfg.rocks });
+const mapOpts = () => ({ cover: cfg.cover, land: cfg.land, hard: cfg.hard, water: cfg.water, roof: cfg.roof, movers: cfg.movers, rocks: cfg.rocks, pads: cfg.pads, portals: cfg.portals });
 function settingsInfo() {
   return { cfg, mode, target: cfg.target, timeLimit: cfg.time, loss: cfg.loss, endsIn: roundEndAt ? Math.max(0, roundEndAt - Date.now()) : 0, opts: mapOpts() };
 }
@@ -135,11 +139,15 @@ function newMap() {
   armors.length = 0;
   powers.length = 0;
   barrels.length = 0;
+  sentries.length = 0;
+  rollers.length = 0;
   windBase = (Math.random() * 2 - 1) * (cfg.wind || 0) * 70;
   if (mode === 'harvest') for (let i = 0; i < cfg.gems; i++) placeGem(true);
   for (let i = 0; i < cfg.armor; i++) placeArmor();
   for (let i = 0; i < cfg.powerups; i++) placePower();
   for (let i = 0; i < cfg.barrels; i++) placeBarrel();
+  for (let i = 0; i < cfg.sentries; i++) placeSentry();
+  for (let i = 0; i < cfg.rollers; i++) placeRoller();
   setupFlags();
   console.log(`[map] ${S.STYLES[style].name}, seed ${seed}, mode ${mode}`);
 }
@@ -325,6 +333,161 @@ function updateBarrels(dt) {
   }
 }
 
+// ---------------------------------------------------------------- sentry turrets
+// Neutral auto-turrets on the ground: they track the nearest player in sight and fire short bursts.
+// Shoot or blow them up (they come back elsewhere after a while). Kills by a sentry belong to nobody.
+const SENTRY = { hp: 90, range: 470, turn: 3.2, lock: 0.55, burst: 3, gap: 0.1, reload: 1.8, dmg: 5, speed: 1250, spread: 0.05, respawn: 35000 };
+function placeSentry() {
+  for (let tries = 0; tries < 300; tries++) {
+    const x = rand(160, C.MAP_W - 160), y = terrain.surfaceBelow(x, cfg.roof ? 30 : 60);
+    if (y === null || y < 120 || terrain.solid(x, y - 26) || terrain.solid(x - 10, y - 14) || terrain.solid(x + 10, y - 14)) continue;
+    if (sentries.some((s) => Math.hypot(s.x - x, s.y - y) < 420) || barrels.some((b) => Math.hypot(b.x - x, b.y - y) < 60)) continue;
+    sentries.push({ id: nextSentryId++, x, y: y - 8, vy: 0, hp: SENTRY.hp, aim: -Math.PI / 2, target: 0, lockT: 0, shots: 0, nextShot: 0, scanT: 0 });
+    return;
+  }
+}
+const sentryAt = (x, y, r) => sentries.find((s) => Math.abs(s.x - x) < 9 + r && y > s.y - 14 - r && y < s.y + 8 + r);
+function damageSentry(s, dmg, by) {
+  if (s.dead || dmg <= 0) return;
+  s.hp -= dmg;
+  s.lastBy = by;
+  if (s.hp > 0) return;
+  s.dead = true;
+  explode(s.x, s.y - 4, 24, 26, by, 'sentry', 0);
+  const p = players.get(by);
+  broadcast({ t: 'fx', k: 'sentrydown', x: Math.round(s.x), y: Math.round(s.y), id: by || 0 });
+  if (p) broadcast({ t: 'info', m: `${p.name} destroyed a sentry` });
+  setTimeout(() => { if (sentries.length < cfg.sentries) placeSentry(); }, SENTRY.respawn);
+}
+function updateSentries(dt) {
+  if (!sentries.length) return;
+  const t = now();
+  for (const s of sentries) {
+    if (s.dead) continue;
+    if (!terrain.solid(s.x, s.y + 9) && !terrain.solid(s.x - 6, s.y + 9) && !terrain.solid(s.x + 6, s.y + 9)) { // ground gone: fall
+      s.vy = Math.min(600, s.vy + C.GRAVITY * dt); s.y += s.vy * dt;
+      if (terrain.solid(s.x, s.y + 9)) { while (terrain.solid(s.x, s.y + 8)) s.y -= 1; s.vy = 0; }
+    } else s.vy = 0;
+    if (s.y > C.WATER_Y + 4) { s.dead = true; broadcast({ t: 'fx', k: 'splash', x: s.x, y: C.WATER_Y }); setTimeout(() => { if (sentries.length < cfg.sentries) placeSentry(); }, SENTRY.respawn); continue; }
+    const ex = s.x, ey = s.y - 9; // the gun's pivot
+    s.scanT -= dt;
+    if (s.scanT <= 0) { // pick the nearest player it can see
+      s.scanT = 0.25;
+      let best = null, bd = SENTRY.range;
+      for (const p of players.values()) {
+        if (!p.alive || t - p.spawnedAt < 1500) continue;
+        const d = Math.hypot(p.x - ex, p.y - ey);
+        if (d >= bd || (p.pw === 'gh' && d > 140)) continue;
+        if (terrain.raycast(ex, ey, p.x, p.y, 10, C.PLAYER_R + 1)) continue;
+        best = p; bd = d;
+      }
+      if ((best ? best.id : 0) !== s.target) { s.target = best ? best.id : 0; s.lockT = 0; if (best) broadcast({ t: 'fx', k: 'lockon', x: Math.round(ex), y: Math.round(ey), id: best.id }); }
+    }
+    const tg = s.target && players.get(s.target);
+    if (!tg || !tg.alive) { s.target = 0; s.aim += dt * 0.6 * Math.sin(t / 900 + s.id); continue; } // idle: slow sweep
+    // lead the target a little
+    const d = Math.hypot(tg.x - ex, tg.y - ey), lead = d / SENTRY.speed;
+    const want = Math.atan2(tg.y + tg.vy * lead - ey, tg.x + tg.vx * lead - ex);
+    let da = want - s.aim; da = Math.atan2(Math.sin(da), Math.cos(da));
+    s.aim += Math.max(-SENTRY.turn * dt, Math.min(SENTRY.turn * dt, da));
+    s.lockT += dt;
+    if (s.lockT < SENTRY.lock || Math.abs(da) > 0.2 || t < s.nextShot) continue;
+    const a = s.aim + (Math.random() - 0.5) * 2 * SENTRY.spread;
+    const mx = ex + Math.cos(s.aim) * 12, my = ey + Math.sin(s.aim) * 12;
+    spawnProjectile({ type: 'bullet', x: mx, y: my, vx: Math.cos(a) * SENTRY.speed, vy: Math.sin(a) * SENTRY.speed, owner: 0, sentry: s.id, grav: 0.05, contact: true, radius: 3, damage: SENTRY.dmg, weapon: 'sentry', life: 0.6 });
+    broadcast({ t: 'fx', k: 'mg', x: Math.round(mx), y: Math.round(my), a: s.aim });
+    if (++s.shots >= SENTRY.burst) { s.shots = 0; s.nextShot = t + SENTRY.reload * 1000; } else s.nextShot = t + SENTRY.gap * 1000;
+  }
+  for (let i = sentries.length - 1; i >= 0; i--) if (sentries[i].dead) sentries.splice(i, 1);
+}
+
+// ---------------------------------------------------------------- rolling boulders
+// Loose round rocks: they roll down slopes, bounce, get thrown by blasts and shoved by anyone walking into
+// them. Hitting someone fast hurts (blasted ones credit whoever blasted them). They prefer high ground.
+function placeRoller() {
+  let best = null, bestY = 1e9;
+  for (let tries = 0; tries < 40; tries++) {
+    const x = rand(160, C.MAP_W - 160), y = terrain.surfaceBelow(x, cfg.roof ? 30 : 60);
+    if (y === null || y < 110) continue;
+    const r = rand(10, 15);
+    if (terrain.circleHit(x, y - r - 2, r) || rollers.some((b) => Math.hypot(b.x - x, b.y - y) < 80)) continue;
+    if (y < bestY) { bestY = y; best = { x, y: y - r - 1, r }; } // the highest of a few tries: room to roll
+  }
+  if (best) rollers.push({ id: nextRollerId++, x: best.x, y: best.y, r: best.r, vx: 0, vy: 0, rot: 0, by: 0, byUntil: 0, hits: new Map() });
+}
+function pushRollers(x, y, reach, force, by) {
+  const t = now();
+  for (const b of rollers) {
+    const dx = b.x - x, dy = b.y - y, d = Math.hypot(dx, dy);
+    if (d >= reach + b.r) continue;
+    const f = (1 - Math.max(0, d - b.r) / reach) * force * (12 / b.r), ux = d > 0.5 ? dx / d : 0, uy = d > 0.5 ? dy / d : -1;
+    b.vx += ux * f; b.vy += uy * f - f * 0.35;
+    if (by) { b.by = by; b.byUntil = t + 4000; }
+  }
+}
+function updateRollers(dt) {
+  if (!rollers.length) return;
+  const t = now(), R = C.PLAYER_R;
+  for (const b of rollers) {
+    // people: shoved when slow, run over when fast
+    const sp = Math.hypot(b.vx, b.vy);
+    for (const p of players.values()) {
+      if (!p.alive) continue;
+      const dx = b.x - p.x, dy = b.y - p.y, d = Math.hypot(dx, dy);
+      if (d > b.r + R + 1 || d < 0.01) continue;
+      if (sp > 170 && (b.vx * -dx + b.vy * -dy) / (d * sp) > 0.2 && t > (b.hits.get(p.id) || 0)) {
+        b.hits.set(p.id, t + 700);
+        const dmg = Math.round(Math.min(60, (sp - 120) * 0.13 * (b.r / 12)));
+        broadcast({ t: 'fx', k: 'crush', x: Math.round(p.x), y: Math.round(p.y), h: dmg });
+        impact(p, b.vx * 0.6, b.vy * 0.4 - 140, dmg, t < b.byUntil ? b.by : 0, 'boulder');
+        b.vx *= 0.75; b.vy *= 0.75;
+      } else if (Math.abs(dy) < b.r + R - 3) { // walking into it from the side: it gets shoved along
+        b.vx += Math.sign(dx) * 260 * dt;
+      }
+    }
+    // other boulders: simple push apart
+    for (const o of rollers) {
+      if (o === b) continue;
+      const dx = b.x - o.x, dy = b.y - o.y, d = Math.hypot(dx, dy), min = b.r + o.r;
+      if (d < min && d > 0.01) {
+        const ux = dx / d, uy = dy / d, push = (min - d) / 2;
+        b.x += ux * push; b.y += uy * push; o.x -= ux * push; o.y -= uy * push;
+        const rv = (b.vx - o.vx) * ux + (b.vy - o.vy) * uy;
+        if (rv < 0) { b.vx -= rv * ux * 0.6; b.vy -= rv * uy * 0.6; o.vx += rv * ux * 0.6; o.vy += rv * uy * 0.6; }
+      }
+    }
+    for (let k = 0; k < 2; k++) { // two substeps
+      const h = dt / 2;
+      b.vy += C.GRAVITY * h;
+      const steps = Math.max(1, Math.ceil((Math.hypot(b.vx, b.vy) * h) / 4));
+      let grounded = false;
+      for (let s = 0; s < steps; s++) {
+        b.x += (b.vx * h) / steps; b.y += (b.vy * h) / steps;
+        const c = terrain.contact(b.x, b.y, b.r);
+        if (!c || c.depth <= 0) continue;
+        b.x += c.nx * c.depth; b.y += c.ny * c.depth;
+        const vn = b.vx * c.nx + b.vy * c.ny;
+        if (vn < 0) {
+          if (vn < -260) broadcast({ t: 'fx', k: 'thud', x: Math.round(b.x), y: Math.round(b.y + b.r), v: Math.round(-vn) });
+          b.vx -= (vn < -120 ? 1.3 : 1) * vn * c.nx; b.vy -= (vn < -120 ? 1.3 : 1) * vn * c.ny; // a little bounce on hard landings
+        }
+        if (c.ny < -0.3) grounded = true;
+      }
+      if (grounded) { // rolling resistance: stops on the flat, keeps going downhill
+        const damp = Math.hypot(b.vx, b.vy) < 25 ? 6 : 0.35;
+        b.vx *= 1 - Math.min(1, damp * h); b.vy *= 1 - Math.min(1, damp * h);
+      }
+      b.rot += (b.vx * h) / b.r;
+    }
+    if (b.y > C.WATER_Y + b.r || b.x < -60 || b.x > C.MAP_W + 60) {
+      b.dead = true;
+      if (b.y > C.WATER_Y) broadcast({ t: 'fx', k: 'splash', x: b.x, y: C.WATER_Y });
+      setTimeout(() => { if (rollers.length < cfg.rollers) placeRoller(); }, 20000);
+    }
+  }
+  for (let i = rollers.length - 1; i >= 0; i--) if (rollers[i].dead) rollers.splice(i, 1);
+}
+
 // ---------------------------------------------------------------- harvester gems
 const gems = [];
 let nextGemId = 1;
@@ -479,11 +642,17 @@ function findSpawn(range, base, who) {
   for (let attempt = 0; attempt < 50; attempt++) {
     const x = range ? rand(range[0], range[1]) : rand(260, C.MAP_W - 260);
     const spots = [];
+    // floors only: where the column turns from air into ground (cheap tests first)
+    let prevSolid = true;
     for (let y = 40; y < Math.min(C.WATER_Y, C.MAP_H) - 40; y++) {
-      if (terrain.solid(x, y + R + 1) && !terrain.circleHit(x, y, R) && !terrain.circleHit(x, y - 12, R) && terrain.moverAt(x, y + R + 1, 4) < 0) {
+      const s = terrain.solid(x, y + R + 1);
+      if (s && !prevSolid && !terrain.circleHit(x, y, R) && !terrain.circleHit(x, y - 12, R) && terrain.moverAt(x, y + R + 1, 4) < 0) {
         spots.push(y);
         y += 20;
+        prevSolid = true;
+        continue;
       }
+      prevSolid = s;
     }
     if (!spots.length) continue;
     if (base) { // bases prefer the lowest open floor (not the roof)
@@ -584,6 +753,8 @@ function explode(x, y, radius, damage, ownerId, weapon, kind) {
     if (d < reach && d > 0.5) { const f = (1 - d / reach) * (150 + radius * 8); g.vx += ((g.x - x) / d) * f; g.vy += ((g.y - y) / d) * f - 60; }
   }
   for (const b of barrels) if (!b.boomAt && Math.hypot(b.x - x, b.y - y) < radius + 12) igniteBarrel(b, ownerId, 130 + Math.random() * 90); // chain reaction
+  for (const s of sentries) { const d = Math.max(0, Math.hypot(s.x - x, s.y - 6 - y) - 8); if (d < reach) damageSentry(s, damage * (1 - d / reach) * 1.2, ownerId); }
+  if (rollers.length) pushRollers(x, y, reach * 1.2, 180 + radius * 9, ownerId);
   const hits = [];
   const owner = players.get(ownerId);
   for (const p of players.values()) {
@@ -753,6 +924,7 @@ function fireRail(p, w, sx, sy, dx, dy) {
     for (const q of sh) if (q !== p && Math.hypot(q.x - x, q.y - y) < shieldR(q) && shieldBlocks(q, sx, sy)) { shieldHit(q, x, y, 0.25); break rail; }
     if (terrain.matAt(x, y) === 2 && terrain.solid(x, y)) break; // steel stops it
     if (barrels.length) { const bb = barrelAt(x, y, 2); if (bb) igniteBarrel(bb, p.id, 40); }
+    if (sentries.length) { const st = sentryAt(x, y, 1); if (st && !hitIds.has('s' + st.id)) { hitIds.add('s' + st.id); damageSentry(st, w.damage * mult, p.id); } }
     if (terrain.solid(x, y)) { if (!holes.length) mult *= 0.6; if (t - lastHole >= 9 && holes.length < 60) { lastHole = t; holes.push([Math.round(x), Math.round(y)]); } } // through rock it loses punch
     for (const q of players.values()) {
       if (q === p || !q.alive || hitIds.has(q.id)) continue;
@@ -823,6 +995,28 @@ function teleport(p, w, tx, ty) {
   if (p.bot && p.body) { const b = p.body; b.x = tx; b.y = ty; b.vx = 0; b.vy = 0; Phys.resetRope(b); }
   p.rope = null;
   send(p, { t: 'tp', x: tx, y: ty });
+}
+
+// ---------------------------------------------------------------- jump pads & portals
+// Players move themselves (shared physics), so the server only spots when someone was thrown by a pad
+// or came out of a portal, and tells everyone (for the sound and sparkle).
+function gadgetFx() {
+  const T = terrain;
+  if (!T.pads.length && !T.portals.length) return;
+  for (const p of players.values()) {
+    if (!p.alive) { p.gx = undefined; continue; }
+    if (p.gx !== undefined) {
+      if (T.portals.length && Math.hypot(p.x - p.gx, p.y - p.gy) > 150) {
+        const pt = T.portalAt(p.gx, p.gy, 45);
+        if (pt && Math.hypot(p.x - pt[2], p.y - pt[3]) < 80) broadcast({ t: 'fx', k: 'portal', x: Math.round(pt[0]), y: Math.round(pt[1]), ex: Math.round(pt[2]), ey: Math.round(pt[3]), id: p.id });
+      }
+      if (T.pads.length && p.vy < -600 && p.gvy > -400) {
+        const pd = T.pads.find((q) => Math.abs(q.x - p.x) < 30 && Math.abs(q.y - p.y) < 40);
+        if (pd) broadcast({ t: 'fx', k: 'pad', x: Math.round(pd.x), y: Math.round(pd.y), id: p.id });
+      }
+    }
+    p.gx = p.x; p.gy = p.y; p.gvy = p.vy;
+  }
 }
 
 // ---------------------------------------------------------------- shields
@@ -901,10 +1095,11 @@ function traceBeam(p, w) {
     ex = x; ey = y;
     if (terrain.solid(x, y)) return { x: ex, y: ey, wall: true, victim: null, dx, dy };
     if (y > C.WATER_Y) break;
+    if (sentries.length) { const st = sentryAt(x, y, 0); if (st) return { x: ex, y: ey, wall: false, victim: null, sentry: st, dx, dy }; }
     for (const q of players.values()) {
       if (q === p || !q.alive) continue;
       const d = Math.hypot(q.x - x, q.y - y);
-      if (d < shieldR(q) && shieldBlocks(q, p.x, p.y)) { if (Math.random() < 0.15) shieldHit(q, x, y, 0.012); return { x: ex, y: ey, wall: false, victim: null, dx, dy }; }
+      if (d < 24 && d < shieldR(q) && shieldBlocks(q, p.x, p.y)) { if (Math.random() < 0.15) shieldHit(q, x, y, 0.012); return { x: ex, y: ey, wall: false, victim: null, dx, dy }; }
       if (d < C.PLAYER_R + 1.5) return { x: ex, y: ey, wall: false, victim: q, dx, dy };
     }
   }
@@ -922,6 +1117,7 @@ function updateLasers(dt) {
       const b = traceBeam(p, w);
       p.beam = [Math.round(b.x), Math.round(b.y)];
       p.laserTick = (p.laserTick || 0) + dt;
+      if (b.sentry) damageSentry(b.sentry, w.dps * dt, p.id);
       if (b.victim) {
         const v = b.victim;
         v.laserDmg = (v.laserDmg || 0) + w.dps * dt;
@@ -1208,6 +1404,14 @@ function updateProjectiles(dt) {
     for (let i = 0; i < steps; i++) {
       const nx = pr.x + sx, ny = pr.y + sy;
       if (shields.length && shieldProjectile(pr, nx, ny, shields)) break;
+      if (sentries.length && pr.age > 0.02 && (pr.contact || pr.type === 'ricochet')) {
+        const st = sentryAt(nx, ny, 1);
+        if (st && st.id !== pr.sentry) {
+          pr.x = nx; pr.y = ny;
+          if (pr.type === 'bullet' || pr.type === 'slug' || pr.type === 'ricochet') damageSentry(st, pr.damage, pr.owner);
+          detonate(pr); break;
+        }
+      }
       if (barrels.length && pr.type !== 'spike' && pr.age > 0.05) { // shooting a barrel sets it off
         const bb = barrelAt(nx, ny, 1);
         if (bb) {
@@ -1300,6 +1504,18 @@ function updateProjectiles(dt) {
       pr.x = nx; pr.y = ny;
     }
     if (pr.dead) continue;
+    // through a portal: out of the other end, same speed and heading
+    if (terrain.portals.length) {
+      if (pr.portalT > 0) pr.portalT -= dt;
+      else {
+        const pt = terrain.portalAt(pr.x, pr.y, 12);
+        if (pt) {
+          const sp = Math.hypot(pr.vx, pr.vy) || 1;
+          pr.x = pt[2] + (pr.vx / sp) * 14; pr.y = pt[3] + (pr.vy / sp) * 14; pr.portalT = 0.4;
+          broadcast({ t: 'fx', k: 'portal', x: Math.round(pt[0]), y: Math.round(pt[1]), ex: Math.round(pt[2]), ey: Math.round(pt[3]), id: 0 });
+        }
+      }
+    }
     if (pr.type === 'mini' && pr.age < 0.5) { pr.vx *= 1 + dt * 0.8; pr.vy *= 1 + dt * 0.8; } // little boosters
     if (pr.y > C.WATER_Y + 6) {
       pr.dead = true;
@@ -1413,6 +1629,8 @@ function snapshot() {
     ar: armors.filter((a) => !a.taken).map((a) => [a.id, r1(a.x), r1(a.y)]),
     pu: powers.filter((a) => !a.taken).map((a) => [a.id, r1(a.x), r1(a.y), a.kind]),
     br: barrels.map((b) => [b.id, r1(b.x), r1(b.y), b.boomAt ? 1 : 0]),
+    rb: rollers.length ? rollers.map((b) => [b.id, r1(b.x), r1(b.y), r1(b.r), Math.round(b.rot * 100) / 100]) : undefined,
+    sn: sentries.length ? sentries.map((s) => [s.id, r1(s.x), r1(s.y), Math.round(s.aim * 100) / 100, Math.round((s.hp / SENTRY.hp) * 100) / 100, s.target && s.lockT < SENTRY.lock ? 1 : 0, s.target]) : undefined,
     wd: Math.round(wind),
     fi: fires.length ? fires.map((f) => [r1(f.x), r1(f.y), Math.round((1 - f.age / f.life) * 100) / 100]) : undefined,
     mv: terrain.movers.length ? terrain.movers.map((m) => [Math.round(m.a * 1000) / 1000, m.dir]) : undefined,
@@ -1612,8 +1830,11 @@ setInterval(() => {
   updateArmor();
   updatePowers();
   updateBarrels(dt);
+  updateSentries(dt);
+  updateRollers(dt);
   wind = windBase * (1 + 0.35 * Math.sin(t / 6000));
   updateRegen(dt);
+  gadgetFx();
   if (roundEndAt && t >= roundEndAt && !roundOverAt) finishRound(leader(), 'time');
   if (roundOverAt && t >= roundOverAt) startRound();
   for (const p of players.values()) {

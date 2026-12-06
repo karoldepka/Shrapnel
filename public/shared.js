@@ -144,6 +144,8 @@
     { key: 'regen', label: 'Health regen (HP/s)', def: 0, num: [0, 100], unit: ' HP/s', ch: [[0, 'Off'], [1, 'Slow'], [3, 'Normal'], [8, 'Fast']] },
     { key: 'magnet', label: 'Crystal magnet range', def: 0, only: 'harvest', num: [0, 800], int: true, unit: ' px', ch: [[0, 'Off'], [60, 'Short'], [130, 'Normal'], [220, 'Long']] },
     { key: 'powerups', label: 'Power-ups', def: 2, num: [0, 20], int: true, ch: [[0, 'Off'], [1, 'Rare'], [2, 'Some'], [4, 'Lots']] },
+    { key: 'sentries', label: 'Sentry turrets', def: 2, num: [0, 12], int: true, ch: [[0, 'Off'], [1, '1'], [2, '2'], [4, '4']] },
+    { key: 'rollers', label: 'Rolling boulders', def: 4, num: [0, 30], int: true, ch: [[0, 'Off'], [2, 'Few'], [4, 'Some'], [8, 'Lots']] },
     { key: 'barrels', label: 'Explosive barrels', def: 6, num: [0, 40], int: true, ch: [[0, 'Off'], [3, 'Few'], [6, 'Some'], [12, 'Lots']] },
     { key: 'armor', label: 'Armor pickups', def: 0, num: [0, 40], int: true, ch: [[0, 'Off'], [2, 'A little'], [4, 'Some'], [7, 'Lots']] },
     { key: 'filter', label: 'Name filter', def: 1, ch: [[1, 'On'], [0, 'Off']] },
@@ -157,6 +159,8 @@
     { key: 'water', label: 'Water', def: 1, map: true, ch: [[1, 'On'], [0, 'Off (solid floor)']] },
     { key: 'roof', label: 'Roof', def: 0, map: true, num: [0, 5], ch: [[0, 'Off'], [1, 'Thin'], [2, 'Thick']] },
     { key: 'movers', label: 'Moving platforms', def: 1, map: true, num: [0, 6], ch: [[0, 'Off'], [1, 'Some'], [2, 'Lots']] },
+    { key: 'pads', label: 'Jump pads', def: 1, map: true, num: [0, 5], ch: [[0, 'Off'], [1, 'Some'], [2, 'Lots']] },
+    { key: 'portals', label: 'Portal pairs', def: 1, map: true, num: [0, 3], int: true, ch: [[0, 'Off'], [1, '1 pair'], [2, '2 pairs'], [3, '3 pairs']] },
   ];
   // Keep only valid choices; anything missing/invalid falls back to `base` (or the default).
   function cleanSettings(src, base) {
@@ -181,7 +185,7 @@
     this.seed = seed >>> 0;
     this.style = STYLES[style] ? style | 0 : 0;
     const num = (v, d) => (isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : d);
-    this.opts = { cover: num(opts.cover, 0), land: num(opts.land, 0), hard: num(opts.hard, 1), water: Number(opts.water) === 0 ? 0 : 1, roof: num(opts.roof, 0), movers: num(opts.movers, 1), rocks: num(opts.rocks, 1) };
+    this.opts = { cover: num(opts.cover, 0), land: num(opts.land, 0), hard: num(opts.hard, 1), water: Number(opts.water) === 0 ? 0 : 1, roof: num(opts.roof, 0), movers: num(opts.movers, 1), rocks: num(opts.rocks, 1), pads: num(opts.pads, 1), portals: num(opts.portals, 1) };
     this.w = C.MAP_W;
     this.h = C.MAP_H;
     this.cell = CELL;
@@ -190,6 +194,8 @@
     this.f = new Float32Array(this.nw * this.nh);
     this.mat = new Uint8Array(this.nw * this.nh); // 0 soil, 1 stone (hard to destroy), 2 steel (indestructible), 3 rock (boulders, barely chipped)
     this.movers = [];
+    this.pads = [];    // jump pads: { x, y } (y = top of the pad)
+    this.portals = []; // portal pairs: { ax, ay, bx, by }
     this.time = 0;
     // there is only ever one live map per process, so the water line is global
     C.WATER_Y = this.opts.water ? 1225 : this.h + 2000;
@@ -406,6 +412,45 @@
     for (let k = 0; k < f.length; k++) f[k] = clamp01(f[k]);
     this.addMaterials(s);
     this.addMovers(s);
+    this.addGadgets();
+  };
+
+  // Jump pads (a steel plate on flat ground that throws you high up) and portal pairs (step into one,
+  // come out of the other with your speed). Seeded, so server and clients agree.
+  Terrain.prototype.addGadgets = function () {
+    const rnd = mulberry32((this.seed ^ 0x9ad5) >>> 0), o = this.opts;
+    const nPads = Math.max(0, Math.round(o.pads * 4)), nPortals = Math.max(0, Math.min(3, Math.round(o.portals)));
+    const open = (x, y, r) => { for (let a = 0; a < 8; a++) { const ang = a * 0.785; if (this.value(x + Math.cos(ang) * r, y + Math.sin(ang) * r) >= 0.5) return false; } return this.value(x, y) < 0.5; };
+    const nearMover = (x, y, d) => this.movers.some((m) => Math.hypot(m.cx - x, m.cy - y) < d + 80);
+    for (let tries = 0; tries < 300 && this.pads.length < nPads; tries++) {
+      const x = 120 + rnd() * (this.w - 240);
+      // a random floor in this column (not the roof's top)
+      const floors = [];
+      for (let y = 60, s; (s = this.surfaceBelow(x, y)) !== null; y = s + 24) floors.push(s);
+      if (!floors.length) continue;
+      const y = floors[(rnd() * floors.length) | 0];
+      if (y < 140 || Math.abs((this.surfaceBelow(x - 12, y - 30) ?? -99) - y) > 6 || Math.abs((this.surfaceBelow(x + 12, y - 30) ?? -99) - y) > 6) continue; // flat ground only
+      let clear = true; // room to fly up
+      for (let k = 12; k < 170 && clear; k += 8) if (this.value(x, y - k) >= 0.5) clear = false;
+      if (!clear || nearMover(x, y, 40) || this.pads.some((p) => Math.hypot(p.x - x, p.y - y) < 260)) continue;
+      this.stamp(sdBox(13, 4), x, y + 1, 0, 2);
+      this.pads.push({ x, y: y - 3 });
+    }
+    for (let tries = 0; tries < 600 && this.portals.length < nPortals; tries++) {
+      const pick = () => { const x = 140 + rnd() * (this.w - 280), y = 150 + rnd() * 760; return open(x, y, 30) && !nearMover(x, y, 60) ? [x, y] : null; };
+      const a = pick(), b = pick();
+      if (!a || !b || Math.hypot(a[0] - b[0], a[1] - b[1]) < 900) continue;
+      if (this.portals.some((p) => Math.min(Math.hypot(p.ax - a[0], p.ay - a[1]), Math.hypot(p.bx - a[0], p.by - a[1]), Math.hypot(p.ax - b[0], p.ay - b[1]), Math.hypot(p.bx - b[0], p.by - b[1])) < 220)) continue;
+      this.portals.push({ ax: a[0], ay: a[1], bx: b[0], by: b[1] });
+    }
+  };
+  // The portal end (x, y) touches, as [fromX, fromY, toX, toY], or null.
+  Terrain.prototype.portalAt = function (x, y, r) {
+    for (const p of this.portals) {
+      if (Math.hypot(x - p.ax, y - p.ay) < r) return [p.ax, p.ay, p.bx, p.by];
+      if (Math.hypot(x - p.bx, y - p.by) < r) return [p.bx, p.by, p.ax, p.ay];
+    }
+    return null;
   };
 
   // Stone veins (only partly destructible) and steel structures (indestructible): boulders, walls,
@@ -1249,6 +1294,34 @@
     else if (walking && !groundContact(T, b)) {
       for (let k = 1; k <= 6; k++) {
         if (T.contact(b.x, b.y + k, R)) { b.y += k - 1; resolve(T, b, 0); break; }
+      }
+    }
+
+    // jump pad underfoot: launched high (the rope lets go)
+    if (b.padT > 0) b.padT -= dt;
+    else if (T.pads.length) {
+      for (const pd of T.pads) {
+        if (Math.abs(b.x - pd.x) < 13 && b.y > pd.y - R - 5 && b.y < pd.y + 3 && T.solid(pd.x, pd.y + 5)) {
+          b.vy = -780; b.vx *= 0.5; b.jumpLock = 0.3; b.padT = 0.5; b.padHit = true;
+          if (r.state) resetRope(b);
+          break;
+        }
+      }
+    }
+    // portal: out of the other end, keeping (at least a little) speed
+    if (b.portalT > 0) b.portalT -= dt;
+    else if (T.portals.length) {
+      const pt = T.portalAt(b.x, b.y, 13);
+      if (pt) {
+        const sp = Math.hypot(b.vx, b.vy), ux = sp > 1 ? b.vx / sp : 0, uy = sp > 1 ? b.vy / sp : -1;
+        const nx = pt[2] + ux * 17, ny = pt[3] + uy * 17;
+        if (!T.circleHit(nx, ny, R)) {
+          b.x = nx; b.y = ny;
+          if (sp < 160) { b.vx = ux * 160; b.vy = uy * 160; }
+          resetRope(b);
+          b.portalT = 0.6; b.portaled = pt;
+          return null;
+        }
       }
     }
 
