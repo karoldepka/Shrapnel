@@ -88,6 +88,24 @@
     caltrops: 'Spikes that hurt whoever steps on them.', bubble: '4 s bubble: swallows shots, cuts other damage 80%.',
     deflector: 'Hold: shield toward the mouse sends shots back.',
   };
+  // random events (the server starts them; see server.js)
+  const EVENT_INFO = {
+    meteor: { name: 'METEOR SHOWER', col: '#ff8a3c', desc: 'Rocks rain from the sky: take cover!' },
+    lowgrav: { name: 'LOW GRAVITY', col: '#9fd6ff', desc: 'Everything floats: you, jumps and shots' },
+    dark: { name: 'BLACKOUT', col: '#b9a8ff', desc: 'Lights out: your torch points where you aim' },
+    frenzy: { name: 'FRENZY', col: '#ff4a6b', desc: 'All damage ×1.5, weapons reload twice as fast' },
+    rush: { name: 'CRYSTAL RUSH', col: '#7ff7ff', desc: 'Crystals are pouring from the sky!' },
+  };
+  const BASE_G = C.GRAVITY;
+  let curEvent = null; // { k, until (game time) }
+  const flashes = []; // recent explosions, as light sources in a blackout
+  function setEvent(k, left) {
+    if (k && EVENT_INFO[k]) {
+      if (!curEvent || curEvent.k !== k) curEvent = { k, until: time + left };
+      else curEvent.until = time + left;
+    } else curEvent = null;
+    C.GRAVITY = curEvent && curEvent.k === 'lowgrav' ? BASE_G * 0.45 : BASE_G;
+  }
   const THING_TIPS = {
     armor: ['ARMOR', '+50 armor: soaks 60% of damage', '#7fb0ff'], crate: ['HEALTH', '+40 HP', '#7dff8a'],
     barrel: ['EXPLOSIVE BARREL', 'Blows up when shot or burned', '#ff7a5a'], sentry: ['SENTRY', 'Shoots anyone in sight. Shoot it down!', '#ff8a7a'],
@@ -861,7 +879,7 @@
     me.charging = false; me.charge = 0;
     const w = WEAPONS[me.weapon];
     if (!me.alive || me.cd[me.weapon] > 0) return;
-    me.cd[me.weapon] = w.cooldown;
+    me.cd[me.weapon] = w.cooldown * (curEvent && curEvent.k === 'frenzy' ? 0.5 : 1);
     net({ t: 'fire', w: me.weapon, a: me.aim, p: power, x: me.x, y: me.y, mx: Math.round(cam.x + mouse.x / zoom), my: Math.round(cam.y + mouse.y / zoom) });
     if (w.key === 'shotgun') { me.vx -= Math.cos(me.aim) * 70; me.vy -= Math.sin(me.aim) * 70; shake = Math.max(shake, 3); }
     if (w.key === 'mg') { me.vx -= Math.cos(me.aim) * 5; shake = Math.max(shake, 1.2); }
@@ -942,6 +960,14 @@
         winBanner = null;
         feed.push({ parts: [['New round · ' + (STYLES[m.style | 0] || STYLES[0]).name, '#ffd59a']], t: 6 });
         break;
+      case 'event':
+        if (m.k && EVENT_INFO[m.k]) {
+          const E = EVENT_INFO[m.k];
+          setEvent(m.k, m.d);
+          showAnnounce(E.name, E.col, 3, E.desc);
+          [392, 523.3, 392, 523.3].forEach((f, i) => bell(0.16, f, 0.35, i * 0.16, METAL)); thump(0.35, 80, 40, 0.5);
+        } else { setEvent(null); feed.push({ parts: [['The event is over', '#b8afcf']], t: 3 }); }
+        break;
       case 'win':
         slowMo = 2.2;
         winBanner = { name: m.name, me: m.id === myId, none: !m.id && !(m.team >= 0), team: m.team ?? -1, t: 6, mode: m.mode || gameMode, reason: m.reason };
@@ -954,6 +980,7 @@
         break;
       case 'boom': {
         if (m.r > 0) applyCarve(m.x, m.y, m.r, m.k !== 2);
+        if (curEvent && curEvent.k === 'dark' && m.r > 0 && m.k !== 2 && m.k !== 3) { flashes.push({ x: m.x, y: m.y, r: m.r * 4, t: 0.6 }); if (flashes.length > 30) flashes.shift(); }
         if (m.k === 4) { // bullet impact: a few sparks and a tick
           for (let i = 0; i < 4; i++) { const a = Math.random() * TAU, sp = rand(60, 160); particles.push({ type: 'spark', x: m.x, y: m.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 30, life: 0.15, max: 0.15, size: 1.3, grav: 0.5, color: m.h && m.h.length ? '#ff6b5a' : '#ffd27a' }); }
           if (time - lastRicSfx > 0.05) { lastRicSfx = time; sfx.ric(m.x, m.y, !!(m.h && m.h.length)); }
@@ -986,6 +1013,7 @@
         let entry;
         if (k) entry = [[k.n, k.c], [' ' + weaponLabel(m.w) + ' ', '#9a92b0'], [v.n, v.c]];
         else if (m.w === 'water') entry = [[v.n, v.c], [' drowned', '#9a92b0']];
+        else if (m.w === 'meteor') entry = [[v.n, v.c], [' was hit by a meteor', '#9a92b0']];
         else if (m.w === 'sentry') entry = [[v.n, v.c], [' was gunned down by a sentry', '#9a92b0']];
         else if (m.w === 'boulder') entry = [[v.n, v.c], [' was flattened by a boulder', '#9a92b0']];
         else entry = [[v.n, v.c], [' blew themselves up', '#9a92b0']];
@@ -998,11 +1026,20 @@
           if (vp) particles.push({ type: 'text', x: vp.x, y: vp.y - 26, vx: 0, vy: -30, life: 1.8, max: 1.8, text: 'KILL!', color: '#ffd24a', grav: 0 });
           const MULTI = ['', '', 'DOUBLE KILL', 'TRIPLE KILL', 'QUAD KILL', 'RAMPAGE'];
           const STREAK = { 3: 'KILLING SPREE', 5: 'UNSTOPPABLE', 8: 'GODLIKE', 12: 'LEGENDARY' };
-          if (m.m >= 2) { showAnnounce(MULTI[Math.min(5, m.m)], '#ffd24a', 2); sfx.fanfare(m.m); }
+          if (m.ks) { showAnnounce('KINGSLAYER!', '#ffcf3a', 2.4, `You took down the leader, ${v.n}`); sfx.fanfare(4); }
+          else if (m.rv) { showAnnounce('REVENGE!', '#ff6a4a', 2.2, `Payback on ${v.n}`); sfx.fanfare(2); }
+          else if (m.m >= 2) { showAnnounce(MULTI[Math.min(5, m.m)], '#ffd24a', 2); sfx.fanfare(m.m); }
+          else if (m.fb) { showAnnounce('FIRST BLOOD', '#ff4a4a', 2); sfx.fanfare(2); }
           else if (STREAK[m.s]) { showAnnounce(STREAK[m.s], '#ff9a3c', 2.2); sfx.fanfare(3); }
         } else if (m.k && m.k !== myId && (m.s === 5 || m.s === 8 || m.s === 12)) {
           const k2 = nameOf(m.k);
           feed.push({ parts: [[k2.n, k2.c], [m.s >= 12 ? ' is LEGENDARY' : m.s >= 8 ? ' is GODLIKE' : ' is UNSTOPPABLE', '#ff9a3c']], t: 5 });
+        }
+        if (m.k && (m.fb || m.rv || m.ks)) { // everyone hears about these
+          const k3 = nameOf(m.k);
+          if (m.ks) feed.push({ parts: [[k3.n, k3.c], [' dethroned ', '#ffcf3a'], [v.n, v.c]], t: 5 });
+          else if (m.rv) feed.push({ parts: [[k3.n, k3.c], [' took revenge on ', '#ff8a6a'], [v.n, v.c]], t: 5 });
+          if (m.fb) feed.push({ parts: [[k3.n, k3.c], [' drew first blood', '#ff6a6a']], t: 5 });
         }
         if (m.v === myId) sfx.death();
         if (m.v === myId) { me.alive = false; me.deadAt = time; resetRope(); me.charging = false; stopLaser(); }
@@ -1041,6 +1078,7 @@
     if (key === 'water') return '→ water →';
     if (key === 'barrel') return '[Barrel]';
     if (key === 'sentry') return '[Sentry]';
+    if (key === 'meteor') return '[Meteor]';
     if (key === 'boulder') return '[Boulder]';
     const w = WEAPONS.find((w) => w.key === key);
     return w ? `[${w.name}]` : '→';
@@ -1131,6 +1169,7 @@
     for (const p of m.p) { const s = score(p.k, p.gm || 0); if (s > best) { best = s; bestId = p.id; tie = false; } else if (s === best && s > 0) tie = true; }
     leaderId = tie ? 0 : bestId;
     if (m.wd !== undefined) windNow = m.wd;
+    if (m.ev) setEvent(m.ev[0], m.ev[1]); else if (curEvent) setEvent(null);
   }
 
   function fx(m) {
@@ -1360,7 +1399,11 @@
       if (Math.hypot(ex - p.x, ey - p.y) > 80) { p.x = ex; p.y = ey; }
       const k = Math.min(1, dt * 30);
       p.x += (ex - p.x) * k; p.y += (ey - p.y) * k;
-      if (p.type === 'bomb' && !p.whistled && p.y > cam.y - 200) { p.whistled = true; sfx.whistle(p.x, p.y); }
+      if ((p.type === 'bomb' || p.type === 'meteor') && !p.whistled && p.y > cam.y - 200) { p.whistled = true; sfx.whistle(p.x, p.y); }
+      if (p.type === 'meteor') {
+        if (Math.random() < 0.9) { const life = rand(0.2, 0.4); particles.push({ type: 'flame', x: p.x + rand(-3, 3), y: p.y + rand(-3, 3), vx: -p.tvx * 0.2 + rand(-20, 20), vy: -p.tvy * 0.2 + rand(-20, 20), life, max: life, size: 2.5, grav: 0 }); }
+        if (Math.random() < 0.5) particles.push({ type: 'smoke', x: p.x, y: p.y, vx: rand(-10, 10), vy: rand(-10, 0), life: rand(0.5, 0.9), max: 0.9, size: rand(3, 5), grav: 0, color: '90,80,75' });
+      }
       if (p.type === 'drill' && Math.random() < 0.5) particles.push({ type: 'smoke', x: p.x, y: p.y, vx: rand(-8, 8), vy: rand(-10, 0), life: 0.4, max: 0.4, size: 2, grav: 0, color: terrain && terrain.solid(p.x, p.y) ? '140,110,80' : '220,215,210' });
       if (p.type === 'ricochet' && Math.random() < 0.8) particles.push({ type: 'spark', x: p.x, y: p.y, vx: 0, vy: 0, life: 0.18, max: 0.18, size: 1.6, grav: 0, color: '#b6ff6a' });
       if (p.type === 'dynamite' && Math.random() < 0.6) particles.push({ type: 'spark', x: p.x + rand(-2, 2), y: p.y - 6, vx: rand(-40, 40), vy: rand(-80, -20), life: 0.2, max: 0.2, size: 1.2, grav: 0.4, color: '#ffd27a' });
@@ -2382,7 +2425,18 @@
   function drawProjectile(p) {
     ctx.save();
     ctx.translate(p.x, p.y);
-    if (p.type === 'rocket') {
+    if (p.type === 'meteor') {
+      ctx.globalCompositeOperation = 'lighter';
+      const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 18);
+      g.addColorStop(0, 'rgba(255,190,90,0.8)'); g.addColorStop(1, 'rgba(255,90,30,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 18, 0, TAU); ctx.fill();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.rotate(time * 3 + p.id);
+      ctx.fillStyle = '#4a3a32'; ctx.beginPath();
+      for (let k = 0; k < 7; k++) { const a = (k / 7) * TAU, rr = 6.5 * (0.85 + 0.15 * Math.sin(p.id + k * 2.1)); ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr); }
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#ff8a3c'; ctx.beginPath(); ctx.arc(1.5, 1.5, 2.6, 0, TAU); ctx.fill();
+    } else if (p.type === 'rocket') {
       ctx.rotate(Math.atan2(p.tvy, p.tvx));
       ctx.fillStyle = '#c8c8c0'; ctx.fillRect(-5, -2, 9, 4);
       ctx.fillStyle = '#d6402f'; ctx.beginPath(); ctx.moveTo(4, -2); ctx.lineTo(7, 0); ctx.lineTo(4, 2); ctx.fill();
@@ -2728,9 +2782,43 @@
 
     // crosshair (world space so it scales with zoom)
     ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    if (curEvent && curEvent.k === 'dark') drawBlackout(camX, camY);
     drawHud();
   }
 
+  // Blackout: darkness with holes cut where the light is (your torch, players, shots, fire, blasts)
+  let darkCanvas = null;
+  function drawBlackout(camX, camY) {
+    if (!darkCanvas) darkCanvas = document.createElement('canvas');
+    if (darkCanvas.width !== Math.ceil(W / 2) || darkCanvas.height !== Math.ceil(H / 2)) { darkCanvas.width = Math.ceil(W / 2); darkCanvas.height = Math.ceil(H / 2); }
+    const d = darkCanvas.getContext('2d'), k = zoom / 2; // half resolution is plenty for soft light
+    d.globalCompositeOperation = 'source-over';
+    d.clearRect(0, 0, darkCanvas.width, darkCanvas.height);
+    d.fillStyle = 'rgba(3,2,10,0.95)'; d.fillRect(0, 0, darkCanvas.width, darkCanvas.height);
+    d.globalCompositeOperation = 'destination-out';
+    const light = (x, y, r, a) => {
+      const sx = (x - camX) * k, sy = (y - camY) * k, sr = r * k;
+      if (sx < -sr || sy < -sr || sx > darkCanvas.width + sr || sy > darkCanvas.height + sr) return;
+      const g = d.createRadialGradient(sx, sy, 0, sx, sy, sr);
+      g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(0.55, `rgba(0,0,0,${a * 0.75})`); g.addColorStop(1, 'rgba(0,0,0,0)');
+      d.fillStyle = g; d.beginPath(); d.arc(sx, sy, sr, 0, TAU); d.fill();
+    };
+    if (me.alive) {
+      light(me.x, me.y, 110, 1);
+      // torch: a cone where you aim
+      const sx = (me.x - camX) * k, sy = (me.y - camY) * k, L = 360 * k;
+      const g = d.createRadialGradient(sx, sy, 0, sx, sy, L);
+      g.addColorStop(0, 'rgba(0,0,0,0.95)'); g.addColorStop(0.7, 'rgba(0,0,0,0.6)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      d.fillStyle = g; d.beginPath(); d.moveTo(sx, sy); d.arc(sx, sy, L, me.aim - 0.42, me.aim + 0.42); d.closePath(); d.fill();
+    }
+    for (const r of remotes.values()) if (r.alive && r.pw !== 'gh') light(r.x, r.y, 34, 0.75);
+    for (const p of projs.values()) light(p.x, p.y, p.type === 'meteor' ? 70 : 26, 0.8);
+    for (const f of fires) light(f[0], f[1], 46, 0.9 * f[2]);
+    for (const b of beams) { light(b.x2, b.y2, 40, 0.9); light((b.x1 + b.x2) / 2, (b.y1 + b.y2) / 2, 60, 0.5); }
+    for (const pt of terrain.portals) { light(pt.ax, pt.ay, 40, 0.7); light(pt.bx, pt.by, 40, 0.7); }
+    for (const fl of flashes) light(fl.x, fl.y, fl.r, Math.min(1, fl.t * 2));
+    ctx.drawImage(darkCanvas, 0, 0, W, H);
+  }
   function drawHud() {
     // hurt vignette
     if (me.hurtFlash > 0) {
@@ -2921,7 +3009,7 @@
     ctx.fillRect(mx, my + C.WATER_Y * k, mmW, mmH - C.WATER_Y * k);
     ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1;
     ctx.strokeRect(mx + cam.x * k, my + cam.y * k, (W / zoom) * k, (H / zoom) * k);
-    for (const r of remotes.values()) if (r.alive) { ctx.fillStyle = r.color; ctx.fillRect(mx + r.x * k - 2, my + r.y * k - 2, 4, 4); }
+    if (!(curEvent && curEvent.k === 'dark')) for (const r of remotes.values()) if (r.alive && r.pw !== 'gh') { ctx.fillStyle = r.color; ctx.fillRect(mx + r.x * k - 2, my + r.y * k - 2, 4, 4); } // not in a blackout, nor Ghosts
     if (me.alive) { ctx.fillStyle = '#fff'; ctx.fillRect(mx + me.x * k - 3, my + me.y * k - 3, 6, 6); ctx.fillStyle = me.color; ctx.fillRect(mx + me.x * k - 2, my + me.y * k - 2, 4, 4); }
     ctx.fillStyle = '#ff6b6b';
     for (const c of crates.values()) ctx.fillRect(mx + c.x * k - 1.5, my + c.y * k - 1.5, 3, 3);
@@ -2961,6 +3049,16 @@
       ctx.font = '600 15px system-ui, sans-serif';
       ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillText(sub, W / 2 + 1.5, H * 0.3 + 29.5);
       ctx.fillStyle = '#eee'; ctx.fillText(sub, W / 2, H * 0.3 + 28);
+    }
+    // random event: name, what it does, time left (top centre, under the timer / CTF score)
+    if (curEvent) {
+      const E = EVENT_INFO[curEvent.k], left = Math.max(0, curEvent.until - time);
+      const y0 = (roundEndAt ? 48 : 10) + (gameMode === 'ctf' ? 40 : 0);
+      ctx.fillStyle = 'rgba(12,10,26,0.7)'; roundRect(W / 2 - 150, y0, 300, 36, 8); ctx.fill();
+      ctx.textAlign = 'center'; ctx.font = 'bold 13px system-ui, sans-serif'; ctx.fillStyle = E.col;
+      ctx.fillText(`${E.name}  ${Math.ceil(left)}s`, W / 2, y0 + 15);
+      ctx.font = '10px system-ui, sans-serif'; ctx.fillStyle = '#c9c0dd'; ctx.fillText(E.desc, W / 2, y0 + 29);
+      ctx.fillStyle = E.col; ctx.fillRect(W / 2 - 140, y0 + 33, 280 * Math.min(1, left / 22), 1.5);
     }
     // round timer (top centre)
     if (roundEndAt) {
@@ -3089,6 +3187,7 @@
       if (me.autoFiring && WEAPONS[me.weapon].auto && !(WEAPONS[me.weapon].mag && heatOf(me.weapon)[1]) && me.cd[me.weapon] <= 0) fire(1);
       hitMark = Math.max(0, hitMark - dt * 3);
       if (announce) { announce.t -= dt; if (announce.t <= 0) announce = null; }
+      for (let i = flashes.length - 1; i >= 0; i--) if ((flashes[i].t -= dt) <= 0) flashes.splice(i, 1);
       // low health: heartbeat
       if (me.alive && me.hp > 0 && me.hp <= 30) { me.beatT = (me.beatT || 0) - dt; if (me.beatT <= 0) { me.beatT = 0.45 + me.hp / 60; sfx.beat(); } }
       for (let i = 0; i < me.cd.length; i++) me.cd[i] = Math.max(0, me.cd[i] - dt);

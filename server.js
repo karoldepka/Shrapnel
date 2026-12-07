@@ -64,6 +64,7 @@ const sentries = [];
 let nextSentryId = 1;
 const rollers = [];
 let nextRollerId = 1;
+let firstBlood = false;
 let windBase = 0, wind = 0; // px/s² sideways push on thrown and launched things
 
 const mapOpts = () => ({ cover: cfg.cover, land: cfg.land, hard: cfg.hard, water: cfg.water, roof: cfg.roof, movers: cfg.movers, rocks: cfg.rocks, pads: cfg.pads, portals: cfg.portals });
@@ -141,6 +142,9 @@ function newMap() {
   barrels.length = 0;
   sentries.length = 0;
   rollers.length = 0;
+  firstBlood = false;
+  if (event) endEvent(true);
+  scheduleEvent();
   windBase = (Math.random() * 2 - 1) * (cfg.wind || 0) * 70;
   if (mode === 'harvest') for (let i = 0; i < cfg.gems; i++) placeGem(true);
   for (let i = 0; i < cfg.armor; i++) placeArmor();
@@ -331,6 +335,61 @@ function updateBarrels(dt) {
     }
     setTimeout(() => { if (barrels.length < cfg.barrels) placeBarrel(); }, 30000);
   }
+}
+
+// The player wearing the crown: alone in the lead (kills in Deathmatch, crystals in Harvester).
+function crownHolder() {
+  if (mode === 'ctf') return null;
+  let best = null, bs = 0, tie = false;
+  for (const p of players.values()) {
+    if (!p.joined) continue;
+    const s = mode === 'harvest' ? p.gems : p.kills;
+    if (s > bs) { bs = s; best = p; tie = false; } else if (s === bs && s > 0) tie = true;
+  }
+  return tie ? null : best;
+}
+
+// ---------------------------------------------------------------- random events
+// Every minute or so something happens for a few seconds: a meteor shower, low gravity, a blackout,
+// a frenzy (more damage, faster reloads) or, in Harvester, a crystal rush.
+const EVENTS = { meteor: { dur: 16 }, lowgrav: { dur: 20 }, dark: { dur: 22 }, frenzy: { dur: 15 }, rush: { dur: 14, harvest: true } };
+const BASE_GRAVITY = C.GRAVITY;
+let event = null, nextEventAt = 0, lastEventK = '';
+function scheduleEvent() {
+  const every = Number(process.env.EVENT_EVERY); // testing: a fixed gap in seconds
+  nextEventAt = !cfg.events ? 0 : every > 0 ? now() + every * 1000 : now() + (rand(45, 80) * 1000) / cfg.events;
+}
+function startEvent() {
+  const kinds = process.env.EVENT_ONLY ? [process.env.EVENT_ONLY] : Object.keys(EVENTS).filter((k) => k !== lastEventK && (!EVENTS[k].harvest || mode === 'harvest'));
+  const k = kinds[(Math.random() * kinds.length) | 0];
+  event = { k, until: now() + EVENTS[k].dur * 1000, acc: 0 };
+  lastEventK = k;
+  if (k === 'lowgrav') C.GRAVITY = BASE_GRAVITY * 0.45;
+  broadcast({ t: 'event', k, d: EVENTS[k].dur });
+}
+function endEvent(quiet) {
+  C.GRAVITY = BASE_GRAVITY;
+  event = null;
+  if (!quiet) broadcast({ t: 'event', k: null });
+  scheduleEvent();
+}
+function updateEvents(dt) {
+  const t = now();
+  if (event && t >= event.until) endEvent();
+  if (!event && nextEventAt && t >= nextEventAt) {
+    if (roundOverAt || ![...players.values()].some((p) => p.joined && !p.bot)) scheduleEvent();
+    else startEvent();
+  }
+  if (!event) return;
+  event.acc += dt;
+  if (event.k === 'meteor') {
+    while (event.acc >= 0.32) {
+      event.acc -= 0.32;
+      spawnProjectile({ type: 'meteor', x: rand(60, C.MAP_W - 60), y: rand(-320, -200), vx: rand(-140, 140), vy: rand(220, 380), owner: 0, weapon: 'meteor', radius: rand(22, 34), damage: 34, grav: 1, contact: true, life: 10 });
+    }
+  } else if (event.k === 'rush') {
+    while (event.acc >= 0.22) { event.acc -= 0.22; rainGem(false); }
+  } else event.acc = 0;
 }
 
 // ---------------------------------------------------------------- sentry turrets
@@ -694,6 +753,7 @@ function hurt(p, amount, attackerId, weapon) {
   const att = attackerId ? players.get(attackerId) : null;
   if (mode === 'ctf' && !cfg.ff && att && att !== p && att.team === p.team) return 0;
   if (att && att !== p && att.pw === 'od') amount *= 2; // Overdrive
+  if (event && event.k === 'frenzy') amount *= 1.5;
   if (bubbleOn(p)) amount *= 1 - WEAPONS[BUBBLE].absorb;
   if (mode === 'harvest' && cfg.shield && p.gems > 0) amount *= 1 - Math.min(0.6, (p.gems * cfg.shield) / 100);
   if (p.armor > 0) { const soak = Math.min(p.armor, amount * 0.6); p.armor -= soak; amount -= soak; }
@@ -721,8 +781,12 @@ function killPlayer(p, killerId, weapon) {
   dropFlag(p);
   p.streak = 0;
   const killer = killerId && killerId !== p.id ? players.get(killerId) : null;
-  let multi = 0, streak = 0;
+  let multi = 0, streak = 0, fb = 0, rv = 0, ks = 0;
+  const king = crownHolder();
   if (killer && !(mode === 'ctf' && killer.team === p.team)) {
+    if (!firstBlood) { firstBlood = true; fb = 1; }
+    if (killer.lastKilledBy === p.id) { rv = 1; killer.lastKilledBy = 0; } // payback
+    if (king === p) ks = 1; // took down the leader
     killer.kills++;
     const t = now();
     killer.multi = t - (killer.lastKillAt || 0) < 4000 ? (killer.multi || 1) + 1 : 1;
@@ -730,7 +794,8 @@ function killPlayer(p, killerId, weapon) {
     killer.streak = (killer.streak || 0) + 1;
     multi = killer.multi; streak = killer.streak;
   }
-  broadcast({ t: 'kill', k: killer ? killer.id : 0, v: p.id, w: weapon, m: multi, s: streak });
+  p.lastKilledBy = killer ? killer.id : 0;
+  broadcast({ t: 'kill', k: killer ? killer.id : 0, v: p.id, w: weapon, m: multi, s: streak, fb, rv, ks });
 }
 
 // Remove terrain only (digging, laser burn): no damage, no knockback.
@@ -799,7 +864,7 @@ function handleFire(p, msg) {
   if (!w) return;
   const t = now();
   const last = p.lastFire[msg.w | 0] || 0;
-  if (t - last < w.cooldown * 1000 * 0.85) return;
+  if (t - last < w.cooldown * 1000 * 0.85 * (event && event.k === 'frenzy' ? 0.5 : 1)) return;
   p.lastFire[msg.w | 0] = t;
 
   const ang = Number(msg.a) || 0;
@@ -1629,6 +1694,7 @@ function snapshot() {
     ar: armors.filter((a) => !a.taken).map((a) => [a.id, r1(a.x), r1(a.y)]),
     pu: powers.filter((a) => !a.taken).map((a) => [a.id, r1(a.x), r1(a.y), a.kind]),
     br: barrels.map((b) => [b.id, r1(b.x), r1(b.y), b.boomAt ? 1 : 0]),
+    ev: event ? [event.k, Math.round((event.until - now()) / 100) / 10] : 0,
     rb: rollers.length ? rollers.map((b) => [b.id, r1(b.x), r1(b.y), r1(b.r), Math.round(b.rot * 100) / 100]) : undefined,
     sn: sentries.length ? sentries.map((s) => [s.id, r1(s.x), r1(s.y), Math.round(s.aim * 100) / 100, Math.round((s.hp / SENTRY.hp) * 100) / 100, s.target && s.lockT < SENTRY.lock ? 1 : 0, s.target]) : undefined,
     wd: Math.round(wind),
@@ -1669,6 +1735,7 @@ const bots = createBots({
   armors: () => armors,
   powers: () => powers,
   projectiles: () => projectiles,
+  event: () => (event ? event.k : null),
   wind: () => wind,
   flags: () => flags,
   mode: () => mode,
@@ -1832,6 +1899,7 @@ setInterval(() => {
   updateBarrels(dt);
   updateSentries(dt);
   updateRollers(dt);
+  updateEvents(dt);
   wind = windBase * (1 + 0.35 * Math.sin(t / 6000));
   updateRegen(dt);
   gadgetFx();

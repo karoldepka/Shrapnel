@@ -236,11 +236,12 @@ module.exports = function createBots(api) {
     if (ai.thinkT <= 0) {
       ai.thinkT = rand(0.3, 0.5);
       let best = null, bs = 1e9;
-      const ctf = api.mode() === 'ctf';
+      const ctf = api.mode() === 'ctf', dark = api.event && api.event() === 'dark';
       for (const q of api.players.values()) {
         if (q === p || !q.alive || !q.joined || (ctf && q.team === p.team)) continue;
         const d = Math.hypot(q.x - b.x, q.y - b.y);
         if (q.pw === 'gh' && d > 140) continue; // a Ghost is only noticed up close
+        if (dark && d > 260) continue; // blackout: only what's near
         const vis = !T.raycast(b.x, b.y, q.x, q.y, R + 2, R + 2);
         const s = d * (vis ? 1 : 1.5) * (q.bot ? 1.15 : 1);
         if (s < bs) { bs = s; best = q; }
