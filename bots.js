@@ -95,7 +95,8 @@ module.exports = function createBots(api) {
 
   const bots = () => [...api.players.values()].filter((p) => p.bot);
   const humans = () => [...api.players.values()].filter((p) => !p.bot && p.joined).length;
-  const cdReady = (p, wi) => api.now() - (p.lastFire[wi] || 0) > WEAPONS[wi].cooldown * 1000;
+  // ready to fire and not switched off in the match settings
+  const cdReady = (p, wi) => !api.weaponOff(wi) && api.now() - (p.lastFire[wi] || 0) > WEAPONS[wi].cooldown * 1000;
 
   function makeBot() {
     const used = new Set([...api.players.values()].map((p) => p.name));
@@ -129,7 +130,7 @@ module.exports = function createBots(api) {
 
     // Rate the direct-fire weapons for this situation (range + line of sight + what's ready).
     let bestDirect = null;
-    const consider = (score, plan) => { score *= rand(0.85, 1.15); if (!bestDirect || score > bestDirect.score) bestDirect = { score, plan }; };
+    const consider = (score, plan) => { if (api.weaponOff(plan.w)) return; score *= rand(0.85, 1.15); if (!bestDirect || score > bestDirect.score) bestDirect = { score, plan }; };
     if (los) {
       if (dist < 190 && (p.fuel ?? 1) > 0.35) consider(dist < 120 ? 10.5 : 7.5, { w: FLAME, angle: direct, power: 1, hold: rand(0.8, 1.6), aimOff: gauss() * D.aimErr * 0.5 });
       if (dist < 240 && cdReady(p, SHOTGUN)) consider(dist < 130 ? 10 : 7, { w: SHOTGUN, angle: direct + gauss() * D.aimErr, power: 1 });
@@ -337,6 +338,7 @@ module.exports = function createBots(api) {
     if (tgt && tgt.alive) { p.cursorX = tgt.x; p.cursorY = tgt.y; }
 
     // ---- weapons
+    if (ai.pending && api.weaponOff(ai.pending.w)) ai.pending = null; // switched off mid-plan
     p.digOn = false;
     p.flameOn = false;
     p.defOn = false;
@@ -345,7 +347,7 @@ module.exports = function createBots(api) {
     ai.scanT = (ai.scanT || 0) - dt;
     if (ai.scanT <= 0 && !(ai.shieldT > 0)) {
       ai.scanT = 0.1;
-      if ((p.defEnergy ?? 1) > 0.3 && !(p.bubbleUntil > api.now())) {
+      if ((p.defEnergy ?? 1) > 0.3 && !(p.bubbleUntil > api.now()) && !api.weaponOff(DEFLECT)) {
         for (const q of api.projectiles()) {
           if (q.owner === p.id || q.stuck || q.att || q.dead || q.pulling) continue;
           const dx = b.x - q.x, dy = b.y - q.y, d = Math.hypot(dx, dy), sp = Math.hypot(q.vx, q.vy);

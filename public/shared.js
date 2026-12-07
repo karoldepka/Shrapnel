@@ -152,6 +152,8 @@
     { key: 'filter', label: 'Name filter', def: 1, ch: [[1, 'On'], [0, 'Off']] },
     { key: 'wind', label: 'Wind', grp: 'Weapons', def: 1, num: [0, 5], ch: [[0, 'Off'], [1, 'Light'], [2, 'Strong'], [3, 'Gale']] },
     { key: 'mturn', label: 'Missile turn rate', grp: 'Weapons', def: 2, num: [0.25, 8], unit: '×', ch: [[1, 'Classic'], [2, 'Agile'], [3, 'Very agile'], [5, 'Insane']] },
+    // comma-separated weapon keys nobody can use (see weaponsOff); at least one weapon always stays on
+    { key: 'off', label: 'Disabled weapons', grp: 'Weapons', def: 'teleport', list: true, ch: [] },
     { key: 'style', label: 'Map style', def: -1, map: true, ch: [[-1, 'Random']].concat(STYLES.map((st, i) => [i, st.name])) },
     { key: 'cover', label: 'Land cover (%)', def: 0, map: true, num: [0, 95], unit: '%', ch: [[0, 'Auto (per style)'], [15, '15%'], [25, '25%'], [35, '35%'], [50, '50%'], [65, '65%'], [80, '80%']] },
     { key: 'land', label: 'Land thickness', def: 0, map: true, num: [-5, 5], ch: [[-2, 'Very little'], [-1, 'Less'], [0, 'Normal'], [1, 'More'], [2, 'Lots']] },
@@ -168,6 +170,14 @@
     const out = {};
     for (const st of SETTINGS) {
       const v = src ? src[st.key] : undefined;
+      if (st.list) {
+        const keys = Array.isArray(v) ? v.map(String) : typeof v === 'string' ? v.split(',') : null;
+        if (!keys) { out[st.key] = base && typeof base[st.key] === 'string' ? base[st.key] : st.def; continue; }
+        const off = WEAPONS.filter((w) => keys.includes(w.key)).map((w) => w.key);
+        if (off.length >= WEAPONS.length) off.pop();
+        out[st.key] = off.join(',');
+        continue;
+      }
       const hit = v === undefined || v === null ? null : st.ch.find((c) => String(c[0]) === String(v));
       let val = hit ? hit[0] : undefined;
       if (val === undefined && st.num && v !== '' && v !== null && isFinite(Number(v))) {
@@ -1347,7 +1357,13 @@
 
   const Phys = { newBody, onGround, moveBody, digPoint, digMove, resetRope, fireRope, stepBody, ropeToNet };
 
-  const Shared = { C, WEAPONS, STYLES, SETTINGS, cleanSettings, Terrain, Phys, hash2, fbm, valueNoise, mulberry32 };
+  // per weapon index: true if the match settings switch it off
+  function weaponsOff(cfg) {
+    const keys = String((cfg && cfg.off) || '').split(',');
+    return WEAPONS.map((w) => keys.includes(w.key));
+  }
+
+  const Shared = { C, WEAPONS, STYLES, SETTINGS, cleanSettings, weaponsOff, Terrain, Phys, hash2, fbm, valueNoise, mulberry32 };
   if (typeof module !== 'undefined' && module.exports) module.exports = Shared;
   else root.Shared = Shared;
 })(this);

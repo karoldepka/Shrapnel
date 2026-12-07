@@ -43,6 +43,7 @@ let seed, terrain, carves, style = -1, mapStart = Date.now();
 // change them from the in-game menu. Changing a `map` setting (mode, style, land...) starts a new round.
 let cfg = S.cleanSettings({});
 let mode = cfg.mode;
+let wOff = S.weaponsOff(cfg); // per weapon index: switched off in the settings
 const GEM_GRAB = 50;   // pickup distance from a player's centre
 const BIG_GRAB = 72; // big crystals are easier to grab
 // loose crystals closer than cfg.magnet px fly to the player (big ones from 1.4x further); 0 = off
@@ -80,6 +81,8 @@ function applySettings(msg) {
   const restart = S.SETTINGS.some((st) => st.map && next[st.key] !== cfg[st.key]);
   const timeChanged = next.time !== cfg.time, filterChanged = next.filter !== cfg.filter;
   cfg = next;
+  wOff = S.weaponsOff(cfg);
+  for (const p of players.values()) if (wOff[p.weapon]) { p.laserOn = false; p.flameOn = false; p.defOn = false; }
   if (timeChanged) {
     roundEndAt = cfg.time ? roundStart + cfg.time * 60000 : 0;
     if (roundEndAt && roundEndAt < now() + 10000) roundEndAt = now() + 10000; // don't end a round instantly
@@ -891,7 +894,7 @@ function spawnProjectile(o) {
 function handleFire(p, msg) {
   if (!p.alive) return;
   const w = WEAPONS[msg.w | 0];
-  if (!w) return;
+  if (!w || wOff[msg.w | 0]) return;
   const t = now();
   const last = p.lastFire[msg.w | 0] || 0;
   if (t - last < w.cooldown * 1000 * 0.85 * (event && event.k === 'frenzy' ? 0.5 : 1)) return;
@@ -1767,6 +1770,7 @@ const bots = createBots({
   powers: () => powers,
   projectiles: () => projectiles,
   now,
+  weaponOff: (wi) => !!wOff[wi],
   event: () => (event ? event.k : null),
   wind: () => wind,
   flags: () => flags,
@@ -1870,15 +1874,15 @@ wss.on('connection', (ws) => {
       }
       case 'flame':
         if (msg.on && p.alive) p.weapon = FLAME; // the state update saying so may not have arrived yet
-        p.flameOn = !!msg.on && p.alive && (p.fuel ?? 1) > 0.05;
+        p.flameOn = !!msg.on && p.alive && (p.fuel ?? 1) > 0.05 && !wOff[FLAME];
         break;
       case 'shield':
         if (!msg.on) p.defOn = false;
-        else if (p.alive && (p.defEnergy ?? 1) > 0.1) { p.weapon = DEFLECT; p.defOn = true; }
+        else if (p.alive && (p.defEnergy ?? 1) > 0.1 && !wOff[DEFLECT]) { p.weapon = DEFLECT; p.defOn = true; }
         break;
       case 'laser':
         if (!msg.on) p.laserOn = false;
-        else if (p.alive && p.laserEnergy > 0.1) p.laserOn = true;
+        else if (p.alive && p.laserEnergy > 0.1 && !wOff[LASER]) p.laserOn = true;
         break;
       case 'bots': {
         if (!p.joined) return;
