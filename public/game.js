@@ -87,6 +87,7 @@
     ricochet: 'Bolt that bounces off walls up to 5 times.', hopper: 'Hops along the ground, popping at every bounce.',
     caltrops: 'Spikes that hurt whoever steps on them.', bubble: '4 s bubble: swallows shots, cuts other damage 80%.',
     deflector: 'Hold: shield toward the mouse sends shots back.',
+    lance: 'Lower the lance and charge: 60 damage to everyone in your way.',
   };
   // random events (the server starts them; see server.js)
   const EVENT_INFO = {
@@ -126,7 +127,7 @@
 
   // ------------------------------------------------------------------ DOM
   const canvas = document.getElementById('game');
-  const ctx = canvas.getContext('2d');
+  let ctx = canvas.getContext('2d'); // swapped briefly to draw character previews
   const joinEl = document.getElementById('join');
   const nameEl = document.getElementById('name');
   const playBtn = document.getElementById('play');
@@ -250,6 +251,36 @@
     };
     colorsEl.appendChild(s);
   }
+
+  // character picker: animated previews in the chosen colour
+  const SKINS = ['Ninja', 'Winged Hussar'];
+  let chosenSkin = Math.min(SKINS.length - 1, Math.max(0, Number(localStorage.getItem('shrapnel.skin')) || 0));
+  const skinsEl = document.getElementById('skins'), skinCards = [];
+  SKINS.forEach((label, i) => {
+    const card = document.createElement('div');
+    card.className = 'skin' + (i === chosenSkin ? ' sel' : '');
+    const cv = document.createElement('canvas'); cv.width = 128; cv.height = 112;
+    const cap = document.createElement('span'); cap.textContent = label;
+    card.append(cv, cap);
+    card.onclick = () => { chosenSkin = i; skinCards.forEach((c, k) => c.el.classList.toggle('sel', k === i)); };
+    skinsEl.appendChild(card);
+    skinCards.push({ el: card, cx: cv.getContext('2d') });
+  });
+  function drawSkinPreviews() {
+    if (!joinEl.classList.contains('hidden')) {
+      const main = ctx;
+      for (let i = 0; i < skinCards.length; i++) {
+        ctx = skinCards[i].cx;
+        ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, 128, 112);
+        ctx.setTransform(4, 0, 0, 4, 0, 0);
+        const run = Math.sin(time * 0.8) * 160; // sway back and forth to show the wings move
+        drawNinja(16, 17, chosenColor, -0.3, 1, 0, 0, time * 10, run, i);
+      }
+      ctx = main;
+    }
+    requestAnimationFrame(drawSkinPreviews);
+  }
+  requestAnimationFrame(drawSkinPreviews);
 
   let W = 0, H = 0, DPR = 1, zoom = 1;
   function resize() {
@@ -486,6 +517,9 @@
     shieldUp(x, y) { const v = volAt(x, y); noise(v * 0.18, 0.25, 'bandpass', 900, 2600, 3); bell(v * 0.06, 440, 0.3, 0, GLASS); },
     bubble(x, y) { const v = volAt(x, y); noise(v * 0.25, 0.5, 'bandpass', 500, 1800, 2); bell(v * 0.1, 523, 1.1, 0, GLASS); bell(v * 0.08, 784, 1.1, 0.05, GLASS); },
     shieldHit(x, y, bub) { const v = volAt(x, y); bell(v * 0.1, bub ? 988 : 1318, 0.25, 0, bub ? GLASS : METAL); noise(v * 0.2, 0.06, 'highpass', 3000, 1500); },
+    // a short bugle call over drumming hooves
+    charge(x, y) { const v = volAt(x, y); [392, 523, 659, 784].forEach((f, i) => bell(v * 0.09, f, i === 3 ? 0.5 : 0.16, i * 0.09, METAL)); for (let i = 0; i < 5; i++) thump(v * 0.25, 120, 60, 0.08, i * 0.11); },
+    lanceHit(x, y) { const v = volAt(x, y); thump(v * 0.7, 180, 45, 0.22); bell(v * 0.12, 330, 0.35, 0, METAL); noise(v * 0.4, 0.12, 'bandpass', 1800, 600, 1.5); },
     armor(x, y) { const v = volAt(x, y); bell(v * 0.15, 660, 0.5, 0, METAL); noise(v * 0.25, 0.15, 'bandpass', 1200, 2400, 2); },
     // hit marker: a short dry tick, brighter for big hits, a deeper knock on a kill
     hitmark(d, kill) {
@@ -885,6 +919,7 @@
     if (w.key === 'mg') { me.vx -= Math.cos(me.aim) * 5; shake = Math.max(shake, 1.2); }
     if (w.key === 'sniper') { me.vx -= Math.cos(me.aim) * 90; me.vy -= Math.sin(me.aim) * 60; shake = Math.max(shake, 5); }
     if (w.key === 'rockets') { me.vx -= Math.cos(me.aim) * 12; shake = Math.max(shake, 1.6); }
+    if (w.key === 'lance') { me.lanceT = w.dur; me.lanceDir = me.facing; me.lanceSpeed = w.speed; me.jumpLock = 0; shake = Math.max(shake, 2.5); }
   }
 
   // ------------------------------------------------------------------ networking
@@ -903,7 +938,7 @@
     ws.onopen = () => {
       connected = true;
       statusEl.textContent = 'Generating terrain…';
-      net({ t: 'join', name: me.name, color: me.color, bots: Number(botsEl.value), diff: document.getElementById('diff').value, cfg: joinForm.get() });
+      net({ t: 'join', name: me.name, color: me.color, skin: me.skin, bots: Number(botsEl.value), diff: document.getElementById('diff').value, cfg: joinForm.get() });
     };
     ws.onmessage = (ev) => {
       let m;
@@ -944,7 +979,7 @@
       case 'spawn':
         me.x = m.x; me.y = m.y; me.vx = 0; me.vy = 0;
         me.alive = true; me.hp = C.MAX_HP; me.drownSent = false; me.jetFuel = 1; me.jetting = false;
-        me.charging = false; me.charge = 0;
+        me.charging = false; me.charge = 0; me.lanceT = 0;
         resetRope();
         cam.x = me.x - W / zoom / 2; cam.y = me.y - H / zoom / 2;
         for (let i = 0; i < 24; i++) {
@@ -1112,10 +1147,10 @@
       let r = remotes.get(p.id);
       if (!r) { r = { id: p.id, x: p.x, y: p.y, walkPhase: 0 }; remotes.set(p.id, r); }
       const wasDead = !r.alive;
-      r.name = p.n; r.color = p.c; r.alive = !!p.al; r.hp = p.hp;
+      r.name = p.n; r.color = p.c; r.skin = p.sk || 0; r.alive = !!p.al; r.hp = p.hp;
       r.tx = p.x; r.ty = p.y; r.tvx = p.vx; r.tvy = p.vy; r.t = nowT;
       r.aim = p.a; r.weapon = p.w; r.charge = p.ch; r.facing = p.f; r.rope = p.r; r.kills = p.k; r.deaths = p.d; r.beam = p.lz; r.gems = p.gm || 0; r.flaming = !!p.fl; r.jet = !!p.jt; r.burning = !!p.bn;
-      r.team = p.tm ?? -1; r.armor = p.am || 0; r.bot = !!p.b; r.pw = p.pw || 0; r.bubble = p.sb || 0; r.def = !!p.sd;
+      r.team = p.tm ?? -1; r.armor = p.am || 0; r.bot = !!p.b; r.pw = p.pw || 0; r.bubble = p.sb || 0; r.def = !!p.sd; r.lance = p.ln || 0;
       if (wasDead && r.alive) { r.x = p.x; r.y = p.y; }
     }
     for (const id of remotes.keys()) if (!seen.has(id)) remotes.delete(id);
@@ -1271,6 +1306,19 @@
       case 'bubble': {
         sfx.bubble(m.x, m.y);
         for (let i = 0; i < 18; i++) { const a = (i / 18) * TAU; particles.push({ type: 'spark', x: m.x + Math.cos(a) * 8, y: m.y + Math.sin(a) * 8, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, life: 0.3, max: 0.3, size: 1.5, grav: 0, color: '#9fe4ff' }); }
+        break;
+      }
+      case 'lance': {
+        sfx.charge(m.x, m.y);
+        for (let i = 0; i < 10; i++) particles.push({ type: 'smoke', x: m.x - m.f * 4 + rand(-4, 4), y: m.y + R, vx: -m.f * rand(40, 140), vy: rand(-60, -10), life: rand(0.4, 0.8), max: 0.8, size: rand(2.5, 4), grav: 0, color: '190,170,140' });
+        if (m.id === myId) particles.push({ type: 'text', x: m.x, y: m.y - 26, vx: 0, vy: -40, life: 1, max: 1, text: 'CHARGE!', color: '#ffd24a', grav: 0, big: true });
+        break;
+      }
+      case 'lancehit': {
+        sfx.lanceHit(m.x, m.y);
+        if (m.id === myId) shake = Math.max(shake, 5);
+        for (let i = 0; i < 14; i++) { const a = (m.f > 0 ? 0 : Math.PI) + rand(-0.9, 0.9), sp = rand(80, 260); particles.push({ type: 'spark', x: m.x, y: m.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: rand(0.2, 0.45), max: 0.45, size: rand(1.2, 2.2), grav: 0.5, color: i % 3 ? '#ffe08a' : '#ffffff' }); }
+        particles.push({ type: 'text', x: m.x, y: m.y - 18, vx: 0, vy: -45, life: 1, max: 1, text: 'SKEWERED!', color: '#ff6b4a', grav: 0, big: m.id === myId });
         break;
       }
       case 'shieldhit':
@@ -1817,8 +1865,10 @@
     initAudio();
     me.name = (nameEl.value || '').trim().slice(0, 16) || 'Ninja' + ((Math.random() * 100) | 0);
     me.color = chosenColor;
+    me.skin = chosenSkin;
     localStorage.setItem('shrapnel.name', nameEl.value.trim());
     localStorage.setItem('shrapnel.color', chosenColor);
+    localStorage.setItem('shrapnel.skin', String(chosenSkin));
     localStorage.setItem('shrapnel.bots', botsEl.value);
     localStorage.setItem('shrapnel.diff', document.getElementById('diff').value);
     localStorage.setItem('shrapnel.cfg', JSON.stringify(joinForm.get()));
@@ -2040,6 +2090,17 @@
       ctx.fillStyle = '#4a5468'; ctx.fillRect(0, -1.2, 9, 2.4);
       ctx.strokeStyle = '#ffd66b'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.arc(4, 0, 9, -0.9, 0.9); ctx.stroke(); ctx.lineCap = 'butt';
+    } else if (key === 'lance') { // long wooden lance couched under the arm: grip, guard, two-tailed pennant, steel point
+      ctx.translate(0, 2.5);
+      const fl = Math.sin(time * 16) * 0.8, fl2 = Math.sin(time * 16 + 1.3) * 0.8;
+      ctx.fillStyle = '#f4f4f4'; // white tail on top, red below, streaming back from near the point
+      ctx.beginPath(); ctx.moveTo(18, -0.5); ctx.lineTo(18, -4.2); ctx.lineTo(9, -3.4 + fl); ctx.lineTo(12, -2.4 + fl * 0.5); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#d42a2a';
+      ctx.beginPath(); ctx.moveTo(18, -0.5); ctx.lineTo(18, -2.6); ctx.lineTo(8, -0.8 + fl2); ctx.lineTo(11.5, -0.6 + fl2 * 0.5); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#8a5a2b'; ctx.beginPath(); ctx.moveTo(-7, -1.1); ctx.lineTo(19, -0.6); ctx.lineTo(19, 0.6); ctx.lineTo(-7, 1.1); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#5a3a1a'; ctx.fillRect(-1, -1.4, 4, 2.8);
+      ctx.fillStyle = '#d9b04a'; ctx.fillRect(3, -1.8, 1.2, 3.6);
+      ctx.fillStyle = '#d8dde4'; ctx.beginPath(); ctx.moveTo(19, -1.1); ctx.lineTo(24.5, 0); ctx.lineTo(19, 1.1); ctx.closePath(); ctx.fill();
     } else if (key === 'caltrops') {
       ctx.strokeStyle = '#c9ced6'; ctx.lineWidth = 1.3;
       for (const [cx, cy] of [[6, 1], [11, -1], [12, 3]]) for (let k = 0; k < 3; k++) { const a = (k * TAU) / 3 + cx; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * 2.8, cy + Math.sin(a) * 2.8); ctx.stroke(); }
@@ -2067,18 +2128,62 @@
     ctx.restore();
   }
 
-  function drawNinja(x, y, color, aim, facing, weapon, charge, walkPhase, vx) {
+  // Winged hussar: two wooden frames rising from the back, lined with white feathers
+  function drawHussarWings(facing, vx) {
+    const b = -facing; // the back side
+    const lean = Math.max(-1, Math.min(1, (vx || 0) / 220)) * facing; // wings sweep back when running
+    const flutter = Math.sin(time * 9) * 0.35;
+    for (const [off, shadeF, feather] of [[2.2, 0.7, '#cfd2d8'], [0, 1, '#ffffff']]) { // far wing first, then near
+      const x0 = b * (5 + off * 0.4), y0 = 3;
+      const cx = b * (13 + off + lean * 3), cy = -8 - off;
+      const x2 = b * (3.5 + off + lean * 4), y2 = -19 - off * 0.6 + flutter;
+      const pt = (t) => [(1 - t) * (1 - t) * x0 + 2 * (1 - t) * t * cx + t * t * x2, (1 - t) * (1 - t) * y0 + 2 * (1 - t) * t * cy + t * t * y2];
+      // feathers: leaves pointing outward from the frame, longest in the middle
+      ctx.fillStyle = feather; ctx.strokeStyle = 'rgba(70,70,90,0.55)'; ctx.lineWidth = 0.4;
+      for (let k = 0; k < 9; k++) {
+        const t = 0.12 + (k / 8) * 0.88, [px, py] = pt(t);
+        let dx = px - b * 1, dy = py + 3; // away from a point inside the body
+        const d = Math.hypot(dx, dy) || 1; dx /= d; dy /= d;
+        const len = 4.2 + Math.sin(t * Math.PI) * 2.6;
+        const wav = Math.sin(time * 10 + k * 0.8) * 0.08;
+        const a = Math.atan2(dy, dx) + wav + b * 0.25;
+        ctx.beginPath();
+        ctx.ellipse(px + Math.cos(a) * len * 0.5, py + Math.sin(a) * len * 0.5, len * 0.55, 1.25, a, 0, TAU);
+        ctx.fill(); ctx.stroke();
+      }
+      // the frame
+      ctx.strokeStyle = shade('#7a4a22', shadeF); ctx.lineWidth = 1.5; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.quadraticCurveTo(cx, cy, x2, y2); ctx.stroke();
+      ctx.fillStyle = '#e8c15a';
+      for (const t of [0.3, 0.65]) { const [px, py] = pt(t); ctx.beginPath(); ctx.arc(px, py, 0.6, 0, TAU); ctx.fill(); }
+    }
+  }
+
+  // Hussar charge: the lance is couched level (tipped a little down) and dust flies off the heels
+  const LANCE_W = WEAPONS.findIndex((w) => w.key === 'lance');
+  const lanceAim = (dir) => (dir > 0 ? 0.06 : Math.PI - 0.06);
+  function lanceDust(x, y, dir) {
+    if (Math.random() < 0.6) particles.push({ type: 'smoke', x: x - dir * 6 + rand(-2, 2), y: y + R - 1, vx: -dir * rand(30, 80), vy: rand(-40, -10), life: rand(0.3, 0.6), max: 0.6, size: rand(2, 3.5), grav: 0, color: '190,170,140' });
+    if (Math.random() < 0.35) particles.push({ type: 'spark', x: x - dir * rand(8, 18), y: y + rand(-6, 6), vx: -dir * 260, vy: 0, life: 0.12, max: 0.12, size: 1, grav: 0, color: 'rgba(255,255,255,0.7)' });
+  }
+
+  // skin: 0 = ninja, 1 = winged hussar
+  function drawNinja(x, y, color, aim, facing, weapon, charge, walkPhase, vx, skin) {
     ctx.save();
     ctx.translate(x, y);
-    // headband tails flutter behind
-    const tail = -facing;
-    ctx.strokeStyle = '#1b1b22'; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
-    for (let k = 0; k < 2; k++) {
-      const wob = Math.sin(time * 14 + k * 1.7) * 1.6;
-      ctx.beginPath();
-      ctx.moveTo(tail * 5, -4);
-      ctx.quadraticCurveTo(tail * 9, -4 + k * 2 + wob, tail * (13 + Math.min(4, Math.abs(vx) / 60)), -2 + k * 3 - wob);
-      ctx.stroke();
+    const hussar = skin === 1;
+    if (hussar) drawHussarWings(facing, vx);
+    else {
+      // headband tails flutter behind
+      const tail = -facing;
+      ctx.strokeStyle = '#1b1b22'; ctx.lineWidth = 1.5; ctx.lineCap = 'round';
+      for (let k = 0; k < 2; k++) {
+        const wob = Math.sin(time * 14 + k * 1.7) * 1.6;
+        ctx.beginPath();
+        ctx.moveTo(tail * 5, -4);
+        ctx.quadraticCurveTo(tail * 9, -4 + k * 2 + wob, tail * (13 + Math.min(4, Math.abs(vx) / 60)), -2 + k * 3 - wob);
+        ctx.stroke();
+      }
     }
     // jetpack on the back
     ctx.fillStyle = '#5d6270';
@@ -2089,7 +2194,7 @@
     ctx.fillRect(-facing * (R + 0.5) - 2.5, -3, 5, 1.5);
     // feet
     const step = Math.sin(walkPhase) * 2;
-    ctx.fillStyle = '#1b1b22';
+    ctx.fillStyle = hussar ? '#e0b030' : '#1b1b22'; // hussars wear yellow boots
     ctx.beginPath(); ctx.ellipse(-3 + step, R - 0.5, 2.6, 1.6, 0, 0, TAU); ctx.fill();
     ctx.beginPath(); ctx.ellipse(3 - step, R - 0.5, 2.6, 1.6, 0, 0, TAU); ctx.fill();
     // body
@@ -2098,16 +2203,49 @@
     ctx.strokeStyle = shade(color, 0.55); ctx.lineWidth = 1; ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.25)';
     ctx.beginPath(); ctx.arc(-2, -3, 2.5, 0, TAU); ctx.fill();
-    // headband
-    ctx.fillStyle = '#1b1b22';
-    ctx.fillRect(-R, -5.5, R * 2, 2.2);
-    // eye slit + eyes looking at aim
-    ctx.fillStyle = '#f2cfa5';
-    ctx.beginPath(); ctx.ellipse(facing * 1.5, -1.2, 5.2, 2.2, 0, 0, TAU); ctx.fill();
-    const ex = Math.cos(aim) * 1.1, ey = Math.sin(aim) * 0.8;
-    ctx.fillStyle = '#111';
-    ctx.fillRect(facing * 1.5 - 3 + ex, -2 + ey, 1.6, 1.8);
-    ctx.fillRect(facing * 1.5 + 1.2 + ex, -2 + ey, 1.6, 1.8);
+    if (hussar) {
+      // gold sash across the coat
+      ctx.strokeStyle = '#e8c15a'; ctx.lineWidth = 1.3;
+      ctx.beginPath(); ctx.moveTo(-R + 1, 4); ctx.lineTo(R - 1, 4); ctx.stroke();
+      // face
+      ctx.fillStyle = '#f2cfa5';
+      ctx.beginPath(); ctx.ellipse(facing * 1.5, -0.6, 5, 3, 0, 0, TAU); ctx.fill();
+      // steel helmet: dome, rim, spike and neck guard
+      const hg = ctx.createLinearGradient(-R, -R - 2, R, -2);
+      hg.addColorStop(0, '#eef2f6'); hg.addColorStop(1, '#7d8794');
+      ctx.fillStyle = hg;
+      ctx.beginPath(); ctx.arc(0, -2.6, R + 0.6, Math.PI, TAU); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#4a525e'; ctx.lineWidth = 0.6; ctx.stroke();
+      ctx.fillStyle = '#9aa4b0';
+      ctx.beginPath(); ctx.moveTo(-facing * (R + 0.4), -3); ctx.lineTo(-facing * (R + 2.2), 1.5); ctx.lineTo(-facing * (R - 1.5), 1); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#e8c15a'; ctx.fillRect(-R - 0.6, -3.4, (R + 0.6) * 2, 1.2);
+      ctx.fillStyle = '#c8ced6';
+      ctx.beginPath(); ctx.moveTo(-1, -R - 2.4); ctx.lineTo(0, -R - 5.5); ctx.lineTo(1, -R - 2.4); ctx.closePath(); ctx.fill();
+      // eyes looking at aim
+      const ex = Math.cos(aim) * 1.1, ey = Math.sin(aim) * 0.6;
+      ctx.fillStyle = '#111';
+      ctx.fillRect(facing * 1.5 - 3 + ex, -1.6 + ey, 1.5, 1.6);
+      ctx.fillRect(facing * 1.5 + 1.3 + ex, -1.6 + ey, 1.5, 1.6);
+      // nose guard
+      ctx.fillStyle = '#aab3be'; ctx.fillRect(facing * 1.5 - 0.5, -3.2, 1, 4.2);
+      // a proper moustache
+      ctx.strokeStyle = '#3a2414'; ctx.lineWidth = 1; ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(facing * 1.5 - 3.6, 1.2); ctx.quadraticCurveTo(facing * 1.5 - 1.5, 3, facing * 1.5, 1.6);
+      ctx.quadraticCurveTo(facing * 1.5 + 1.5, 3, facing * 1.5 + 3.6, 1.2);
+      ctx.stroke();
+    } else {
+      // headband
+      ctx.fillStyle = '#1b1b22';
+      ctx.fillRect(-R, -5.5, R * 2, 2.2);
+      // eye slit + eyes looking at aim
+      ctx.fillStyle = '#f2cfa5';
+      ctx.beginPath(); ctx.ellipse(facing * 1.5, -1.2, 5.2, 2.2, 0, 0, TAU); ctx.fill();
+      const ex = Math.cos(aim) * 1.1, ey = Math.sin(aim) * 0.8;
+      ctx.fillStyle = '#111';
+      ctx.fillRect(facing * 1.5 - 3 + ex, -2 + ey, 1.6, 1.8);
+      ctx.fillRect(facing * 1.5 + 1.2 + ex, -2 + ey, 1.6, 1.8);
+    }
     drawWeapon(weapon, aim, facing);
     // charge meter
     if (charge > 0) {
@@ -2744,7 +2882,8 @@
       if (r.bubble) drawBubble(r.x, r.y, r.bubble);
       if (r.def) drawDeflector(r.x, r.y, r.aim);
       if (r.pw === 'gh') ctx.globalAlpha = 0.1 + 0.05 * Math.sin(time * 6);
-      drawNinja(r.x, r.y, r.color, r.aim, r.facing, r.weapon, r.charge, r.walkPhase, r.tvx);
+      if (r.lance) lanceDust(r.x, r.y, r.lance);
+      drawNinja(r.x, r.y, r.color, r.lance ? lanceAim(r.lance) : r.aim, r.lance || r.facing, r.lance ? LANCE_W : r.weapon, r.charge, r.walkPhase, r.tvx, r.skin);
       ctx.globalAlpha = 1;
       if (r.pw !== 'gh') drawTag(r.x, r.y, r.name, r.color, r.hp, r.armor, r.gems);
       if (r.id === leaderId && r.pw !== 'gh') drawCrown(r.x, r.y);
@@ -2755,7 +2894,9 @@
       if (me.bubble) drawBubble(me.x, me.y, me.bubble);
       if (me.shielding && (me.defEnergy ?? 1) > 0) drawDeflector(me.x, me.y, me.aim);
       if (me.pw === 'gh') ctx.globalAlpha = 0.45;
-      drawNinja(me.x, me.y, me.color, me.aim, me.facing, me.weapon, me.charging ? me.charge : 0, me.walkPhase, me.vx);
+      const lancing = me.lanceT > 0;
+      if (lancing) lanceDust(me.x, me.y, me.lanceDir);
+      drawNinja(me.x, me.y, me.color, lancing ? lanceAim(me.lanceDir) : me.aim, me.facing, lancing ? LANCE_W : me.weapon, me.charging ? me.charge : 0, me.walkPhase, me.vx, me.skin);
       if (myId === leaderId) drawCrown(me.x, me.y);
       drawNearbyTip();
       ctx.globalAlpha = 1;
@@ -3176,7 +3317,7 @@
       if (me.alive) {
         const wx = cam.x + mouse.x / zoom, wy = cam.y + mouse.y / zoom;
         me.aim = Math.atan2(wy - me.y, wx - me.x);
-        me.facing = Math.cos(me.aim) >= 0 ? 1 : -1;
+        me.facing = me.lanceT > 0 ? me.lanceDir : Math.cos(me.aim) >= 0 ? 1 : -1; // no turning around mid-charge
       }
       acc += dt;
       while (acc >= STEP) { updateMe(STEP); acc -= STEP; }

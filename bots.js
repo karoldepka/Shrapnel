@@ -35,6 +35,7 @@ const CALTROPS = WEAPONS.findIndex((w) => w.key === 'caltrops');
 const TELEPORT = WEAPONS.findIndex((w) => w.key === 'teleport');
 const BUBBLE = WEAPONS.findIndex((w) => w.key === 'bubble');
 const DEFLECT = WEAPONS.findIndex((w) => w.key === 'deflector');
+const LANCE = WEAPONS.findIndex((w) => w.key === 'lance');
 // steel (which stops railgun slugs and drills) between two points
 function steelBetween(T, x0, y0, x1, y1) {
   const d = Math.hypot(x1 - x0, y1 - y0);
@@ -102,7 +103,7 @@ module.exports = function createBots(api) {
     const free = NAMES.filter((n) => !used.has('Bot ' + n));
     let name = free.length ? 'Bot ' + free[(Math.random() * free.length) | 0] : '';
     for (let k = 2; !name; k++) { const n = 'Bot ' + NAMES[(Math.random() * NAMES.length) | 0] + ' ' + k; if (!used.has(n)) name = n; }
-    const p = api.addPlayer({ bot: true, name, color: COLORS[(Math.random() * COLORS.length) | 0] });
+    const p = api.addPlayer({ bot: true, name, color: COLORS[(Math.random() * COLORS.length) | 0], skin: Math.random() < 0.3 ? 1 : 0 });
     p.ai = { thinkT: 0, aimT: rand(1, 2), pending: null, ropeT: 0, ropeCd: 0, stuckT: 0, lastX: 0, goal: null, target: 0, wander: null, wanderT: 0 };
   }
 
@@ -141,6 +142,8 @@ module.exports = function createBots(api) {
       if (dist > 120 && dist < 620 && cdReady(p, RICOCHET)) consider(6, { w: RICOCHET, angle: direct + gauss() * D.aimErr, power: 1 });
       if (dist < 200 && cdReady(p, CALTROPS)) consider(5, { w: CALTROPS, angle: direct, power: 1 });
       if (dist > 200 && dist < 1300 && cdReady(p, RAIL)) consider(dist > 500 ? 7 : 5.5, { w: RAIL, angle: direct + gauss() * D.aimErr * 0.5, power: 1 });
+      // hussar charge: someone close at about the same height, and no drop right ahead
+      if (dist < 300 && Math.abs(dy) < 36 && cdReady(p, LANCE) && !cliffAhead(T, b, dx >= 0 ? 1 : -1)) consider(dist < 200 ? 11 : 8.5, { w: LANCE, angle: dx >= 0 ? 0 : Math.PI, power: 1 });
       if (dist > 320 && cdReady(p, MISSILE)) consider(dist > 600 ? 7 : 4.5, { w: MISSILE, angle: direct, power: 1 });
     }
     if (!los) { // through the ground: the railgun pierces it, the drill bores through

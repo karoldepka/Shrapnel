@@ -739,7 +739,8 @@ function spawnPlayer(p) {
   p.lastHitBy = 0;
   p.spawnedAt = now();
   p.streak = 0;
-  p.bubbleUntil = 0; p.defOn = false; p.defEnergy = 1;
+  p.bubbleUntil = 0; p.defOn = false; p.defEnergy = 1; p.lanceUntil = 0;
+  if (p.body) p.body.lanceT = 0;
   if (p.bot) { p.body = Phys.newBody(s.x, s.y); p.ai.pending = null; p.charge = 0; }
   send(p, { t: 'spawn', x: s.x, y: s.y });
 }
@@ -924,6 +925,7 @@ function handleFire(p, msg) {
   if (w.key === 'rail') { fireRail(p, w, sx, sy, dx, dy); return; }
   if (w.key === 'bubble') { p.bubbleUntil = t + w.dur * 1000; broadcast({ t: 'fx', k: 'bubble', id: p.id, x: Math.round(p.x), y: Math.round(p.y) }); return; }
   if (w.key === 'deflector') return; // held: see the 'shield' message
+  if (w.key === 'lance') { startLance(p, w, ang); return; }
   if (w.key === 'tesla') { fireTesla(p, w, sx, sy, ang); return; }
   if (w.key === 'teleport') { teleport(p, w, tx, ty); return; }
   if (w.key === 'airstrike') {
@@ -1060,6 +1062,45 @@ function teleport(p, w, tx, ty) {
   if (p.bot && p.body) { const b = p.body; b.x = tx; b.y = ty; b.vx = 0; b.vy = 0; Phys.resetRope(b); }
   p.rope = null;
   send(p, { t: 'tp', x: tx, y: ty });
+}
+
+// ---------------------------------------------------------------- hussar charge
+// The charger moves itself (shared physics: lanceT on the body), the server only checks who the lance
+// or the charger's body runs into. Each victim is hit once per charge.
+const LANCE = WEAPONS.findIndex((w) => w.key === 'lance');
+const lanceOn = (p) => p.alive && p.lanceUntil > now();
+function startLance(p, w, ang) {
+  p.lanceDir = Math.cos(ang) >= 0 ? 1 : -1;
+  p.lanceUntil = now() + w.dur * 1000 + 150; // a little slack for the charger's lag
+  p.lanceHit = new Set();
+  p.facing = p.lanceDir;
+  if (p.bot && p.body) { p.body.lanceT = w.dur; p.body.lanceDir = p.lanceDir; p.body.lanceSpeed = w.speed; }
+  broadcast({ t: 'fx', k: 'lance', id: p.id, x: Math.round(p.x), y: Math.round(p.y), f: p.lanceDir });
+}
+function updateLances() {
+  const w = WEAPONS[LANCE];
+  for (const p of players.values()) {
+    if (!lanceOn(p)) continue;
+    const dir = p.lanceDir, tipX = p.x + dir * w.reach, tipY = p.y;
+    for (const q of players.values()) {
+      if (q === p || !q.alive || p.lanceHit.has(q)) continue;
+      if (mode === 'ctf' && !cfg.ff && q.team === p.team) continue;
+      // nearest point on the lance, from the charger's middle to the tip (covers body to body too)
+      const along = Math.max(0, Math.min(w.reach, (q.x - p.x) * dir));
+      if (Math.hypot(q.x - (p.x + dir * along), q.y - tipY) > C.PLAYER_R + 5) continue;
+      p.lanceHit.add(q);
+      const dmg = deflects(q, p.x, p.y) ? Math.round(w.damage * 0.2) : w.damage; // a deflector turned toward the charge blunts it
+      broadcast({ t: 'fx', k: 'lancehit', x: Math.round(q.x), y: Math.round(q.y), id: p.id, f: dir });
+      impact(q, dir * w.knock, -230, dmg, p.id, w.key);
+    }
+    for (const s of sentries) {
+      if (s.dead || p.lanceHit.has(s) || Math.hypot(s.x - tipX, s.y - 6 - tipY) > 14) continue;
+      p.lanceHit.add(s);
+      damageSentry(s, w.damage, p.id);
+      broadcast({ t: 'fx', k: 'lancehit', x: Math.round(s.x), y: Math.round(s.y - 6), id: p.id, f: dir });
+    }
+    for (const b of barrels) if (!b.boomAt && Math.hypot(b.x - tipX, b.y - tipY) < 14) igniteBarrel(b, p.id, 80);
+  }
 }
 
 // ---------------------------------------------------------------- jump pads & portals
@@ -1676,11 +1717,11 @@ function snapshot() {
   for (const p of players.values()) {
     if (!p.joined) continue;
     ps.push({
-      id: p.id, n: p.name, c: p.color, al: p.alive ? 1 : 0, hp: Math.max(0, Math.round(p.hp)),
+      id: p.id, n: p.name, c: p.color, sk: p.skin || 0, al: p.alive ? 1 : 0, hp: Math.max(0, Math.round(p.hp)),
       x: r1(p.x), y: r1(p.y), vx: r1(p.vx), vy: r1(p.vy), a: r1(p.aim * 100) / 100, w: p.weapon,
       ch: Math.round(p.charge * 100) / 100, f: p.facing, r: p.alive ? p.rope : null, k: p.kills, d: p.deaths, b: p.bot ? 1 : 0, gm: p.gems, lz: p.alive ? p.beam : null, ht: heatInfo(p), fl: p.alive && p.flameOn ? 1 : 0, jt: p.alive && p.jet ? 1 : 0, fu: Math.round((p.fuel ?? 1) * 100) / 100, bn: p.alive && p.burnT > 0 ? 1 : 0, le: Math.round((p.laserEnergy ?? 1) * 100) / 100,
       tm: p.team, am: Math.round(p.armor || 0), st: p.streak || 0, cp: p.caps || 0, pw: p.alive && p.pw ? p.pw : 0, pt: p.pw ? Math.max(0, Math.round((p.pwUntil - now()) / 100) / 10) : 0,
-      sb: bubbleOn(p) ? Math.round((p.bubbleUntil - now()) / 100) / 10 : 0, sd: p.alive && p.defOn ? 1 : 0, se: Math.round((p.defEnergy ?? 1) * 100) / 100,
+      sb: bubbleOn(p) ? Math.round((p.bubbleUntil - now()) / 100) / 10 : 0, sd: p.alive && p.defOn ? 1 : 0, ln: lanceOn(p) ? p.lanceDir : 0, se: Math.round((p.defEnergy ?? 1) * 100) / 100,
     });
   }
   return {
@@ -1743,7 +1784,7 @@ const bots = createBots({
   drown,
   addPlayer(opts) {
     const p = newPlayer(null);
-    p.bot = true; p.joined = true; p.name = opts.name; p.color = p.baseColor = opts.color;
+    p.bot = true; p.joined = true; p.name = opts.name; p.color = p.baseColor = opts.color; p.skin = opts.skin || 0;
     p.ai = {};
     players.set(p.id, p);
     joinTeam(p);
@@ -1775,6 +1816,7 @@ wss.on('connection', (ws) => {
         if (p.joined) return;
         p.rawName = String(msg.name || 'Ninja').replace(/[<>]/g, '').trim().slice(0, 16) || 'Ninja';
         p.color = p.baseColor = /^#[0-9a-fA-F]{6}$/.test(msg.color) ? msg.color : '#e74c3c';
+        p.skin = msg.skin === 1 ? 1 : 0; // 0 ninja, 1 winged hussar
         const firstHuman = ![...players.values()].some((q) => q.joined && !q.bot);
         // the first player to arrive decides the match + map settings and bots; later joiners keep them
         if (firstHuman) {
@@ -1885,6 +1927,7 @@ setInterval(() => {
   if (bumped) for (const i of bumped) { const m = terrain.movers[i]; broadcast({ t: 'fx', k: 'clank', x: m.x, y: m.y }); }
   bots.update(dt);
   updateShields(dt);
+  updateLances();
   updateLasers(dt);
   updateHeat(dt);
   updateFires(dt);

@@ -28,6 +28,11 @@
     .swatch { width: 32px; height: 32px; border-radius: 50%; cursor: pointer; border: 3px solid transparent; transition: transform 0.1s; }
     .swatch:hover { transform: scale(1.1); }
     .swatch.sel { border-color: #fff; }
+    #skins { display: flex; gap: 10px; }
+    .skin { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 6px 4px 8px; border-radius: 10px; border: 2px solid #3c3658; background: #0f0e1f; cursor: pointer; font-size: 13px; color: #c9c0dd; }
+    .skin canvas { width: 96px; height: 84px; }
+    .skin:hover { border-color: #6a5f94; }
+    .skin.sel { border-color: #ffb347; color: #ffd59a; }
     button { margin-top: 22px; width: 100%; padding: 12px; font-size: 18px; font-weight: 800; letter-spacing: 2px; border: 0; border-radius: 8px; cursor: pointer; background: linear-gradient(#ffb347, #ff7b29); color: #2a1406; }
     button:hover { filter: brightness(1.08); }
     button:disabled { filter: grayscale(1); cursor: default; }
@@ -71,6 +76,8 @@
       <input id="name" type="text" maxlength="16" placeholder="Ninja" autocomplete="off">
       <label>Color</label>
       <div id="colors"></div>
+      <label>Character</label>
+      <div id="skins"></div>
       <div class="row">
         <div><label for="bots">Bots</label>
           <select id="bots"></select></div>

@@ -76,6 +76,9 @@
     // held: a curved shield in front of you, turned with the mouse. Sends shots back the way you aim
     // (they become yours) and blocks blasts, beams and slugs from that side. Drains energy (full = `duration` s)
     { key: 'deflector', name: 'Deflector', short: 'Deflect', charge: false, hold: true, cooldown: 0, duration: 3.5, recharge: 5, arc: 1.05, radius: 20, cost: 0.06 },
+    // Hussar charge: lower the lance and rush forward for `dur` s at `speed`; everyone the lance or your body
+    // touches on the way takes `damage` (once each per charge) and is thrown aside
+    { key: 'lance', name: 'Hussar Charge', short: 'Lance', charge: false, cooldown: 5, dur: 0.85, speed: 540, damage: 60, reach: 17, knock: 430 },
   ];
 
   // ---------- deterministic noise ----------
@@ -1229,6 +1232,9 @@
     const g = b.jumpLock <= 0 && !jetting ? groundContact(T, b) : null;
     b.grounded = !!g;
     const hs = input.haste ? 1.5 : 1; // Haste power-up
+    // Hussar charge: while lanceT runs the body rushes along lanceDir (±1) whatever the keys say
+    const lance = b.lanceT > 0 ? b.lanceDir : 0;
+    if (lance) b.lanceT -= dt;
     if (jetting) {
       b.jetFuel = Math.max(0, b.jetFuel - dt / (C.JET_TIME * hs));
       b.jetIdle = 0;
@@ -1270,10 +1276,11 @@
         // walk along the surface tangent; no gravity while standing, so gentle slopes don't slide
         const tx = -g.ny, ty = g.nx;
         const cur = b.vx * tx + b.vy * ty;
-        const nv = cur + (dir * 115 * hs - cur) * Math.min(1, dt * (dir ? 14 : 20));
+        const want = lance ? lance * b.lanceSpeed : dir * 115 * hs;
+        const nv = cur + (want - cur) * Math.min(1, dt * (lance ? 10 : dir ? 14 : 20));
         b.vx = tx * nv; b.vy = ty * nv;
         walking = true;
-        if (dir) b.walkPhase += dt * 14 * hs;
+        if (dir || lance) b.walkPhase += dt * (lance ? 30 : 14 * hs);
       }
     } else if (attached) {
       b.vx += dir * 430 * dt;
@@ -1281,6 +1288,7 @@
       b.vx += dir * 300 * hs * dt;
     }
 
+    if (lance && !walking) b.vx += (lance * b.lanceSpeed - b.vx) * Math.min(1, dt * 4);
     if (!walking) b.vy += C.GRAVITY * dt;
     const drag = attached ? 0.06 : 0.015;
     b.vx *= 1 - drag * dt; b.vy *= 1 - drag * dt;
