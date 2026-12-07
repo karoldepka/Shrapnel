@@ -98,6 +98,7 @@
   };
   const BASE_G = C.GRAVITY;
   let curEvent = null; // { k, until (game time) }
+  let paused = null, pausedLeft = 0; // name of who paused the game (everything stops for everyone); round time left then
   const flashes = []; // recent explosions, as light sources in a blackout
   function setEvent(k, left) {
     if (k && EVENT_INFO[k]) {
@@ -780,7 +781,7 @@
   function resetRope() { Phys.resetRope(me); }
 
   function toggleRope() {
-    if (!me.alive) return;
+    if (!me.alive || paused) return;
     if (me.rope.state !== 0) { resetRope(); return; }
     Phys.fireRope(me, me.aim);
     sfx.rope(me.x, me.y);
@@ -849,7 +850,7 @@
     sfx.click();
   }
   function startFire() {
-    if (!me.alive) return;
+    if (!me.alive || paused) return;
     const w = WEAPONS[me.weapon];
     if (w.continuous) {
       if (me.laserEnergy > 0.1) { me.lasering = true; net({ t: 'laser', on: 1 }); }
@@ -896,14 +897,19 @@
     net({ t: 's', x: r1(me.x), y: r1(me.y), vx: r1(me.vx), vy: r1(me.vy), a: Math.round(me.aim * 100) / 100, w: me.weapon, ch: me.charging ? Math.round(me.charge * 100) / 100 : 0, f: me.facing, r: Phys.ropeToNet(me), j: me.jetting ? 1 : 0, mx: Math.round(cam.x + mouse.x / zoom), my: Math.round(cam.y + mouse.y / zoom) });
   }
 
+  // A token for this tab: if the connection drops and comes back, the server gives you your score back
+  // (and keeps the map and bots for a while when you were the only player).
+  let sessionTok = sessionStorage.getItem('shrapnel.tok');
+  if (!sessionTok) { sessionTok = Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem('shrapnel.tok', sessionTok); }
+  let reconnectTries = 0, reconnectTimer = 0;
   function connect() {
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     ws = new WebSocket(`${proto}://${location.host}`);
-    statusEl.textContent = 'Connecting…';
+    statusEl.textContent = reconnectTries ? `Connection lost, reconnecting… (${reconnectTries})` : 'Connecting…';
     ws.onopen = () => {
       connected = true;
       statusEl.textContent = 'Generating terrain…';
-      net({ t: 'join', name: me.name, color: me.color, bots: Number(botsEl.value), diff: document.getElementById('diff').value, cfg: joinForm.get() });
+      net({ t: 'join', name: me.name, color: me.color, bots: Number(botsEl.value), diff: document.getElementById('diff').value, cfg: joinForm.get(), tok: sessionTok });
     };
     ws.onmessage = (ev) => {
       let m;
@@ -912,11 +918,23 @@
     };
     ws.onclose = () => {
       connected = false;
-      joinEl.classList.remove('hidden');
-      playBtn.disabled = false;
-      statusEl.textContent = myId ? 'Disconnected from server.' : 'Could not connect to server.';
+      const wasPlaying = !!myId;
       myId = 0; me.alive = false; terrain = null;
       remotes.clear(); projs.clear(); crates.clear();
+      // dropped mid-game (or still trying): reconnect on our own for a while, then give up
+      if ((wasPlaying || reconnectTries) && reconnectTries < 40) {
+        reconnectTries++;
+        statusEl.textContent = `Connection lost, reconnecting… (${reconnectTries})`;
+        joinEl.classList.remove('hidden');
+        playBtn.disabled = true;
+        clearTimeout(reconnectTimer);
+        reconnectTimer = setTimeout(connect, Math.min(5000, 600 * reconnectTries));
+        return;
+      }
+      reconnectTries = 0;
+      joinEl.classList.remove('hidden');
+      playBtn.disabled = false;
+      statusEl.textContent = wasPlaying ? 'Disconnected from server.' : 'Could not connect to server.';
     };
   }
 
@@ -934,6 +952,7 @@
   function handle(m) {
     switch (m.t) {
       case 'welcome':
+        reconnectTries = 0;
         myId = m.id;
         buildTerrain(m.seed, m.style | 0, m.carves, m.opts);
         applyMatchInfo(m);
@@ -960,6 +979,22 @@
         winBanner = null;
         feed.push({ parts: [['New round · ' + (STYLES[m.style | 0] || STYLES[0]).name, '#ffd59a']], t: 6 });
         break;
+      case 'pause':
+        if (m.on) { paused = m.by || '?'; pausedLeft = roundEndAt ? Math.max(0, roundEndAt - Date.now()) : 0; releaseFire(); setDig(false); }
+        else { paused = null; if (m.endsIn) roundEndAt = Date.now() + m.endsIn; feed.push({ parts: [[`${m.by} resumed the game`, '#b8afcf']], t: 4 }); }
+        sfx.click();
+        break;
+      case 'near': { // someone is close to winning the round
+        let txt, col = '#ffcf3a';
+        if (m.time) txt = '30 seconds left!';
+        else if (m.team >= 0) { txt = m.team === me.team ? 'One more capture to win!' : `${TEAM_NAMES[m.team]} team needs one more capture!`; col = TEAM_COLORS[m.team]; }
+        else if (m.id === myId) txt = `${m.left} crystal${m.left === 1 ? '' : 's'} to win!`;
+        else { const w = nameOf(m.id); txt = `${w.n} is ${m.left} crystal${m.left === 1 ? '' : 's'} from winning!`; col = w.c; }
+        showAnnounce(txt, col, 2.4);
+        feed.push({ parts: [[txt, col]], t: 6 });
+        bell(0.2, 880, 0.5, 0, METAL); bell(0.2, 880, 0.5, 0.25, METAL);
+        break;
+      }
       case 'event':
         if (m.k && EVENT_INFO[m.k]) {
           const E = EVENT_INFO[m.k];
@@ -1145,6 +1180,8 @@
       let gm = gems.get(g[0]);
       if (!gm) { gm = { id: g[0], x: g[1], y: g[2] }; gems.set(g[0], gm); }
       gm.tx = g[1]; gm.ty = g[2]; gm.v = g[3]; gm.embedded = g[4]; gm.spill = g[5];
+      if (gm.chute && !g[6] && gm.ty < gm.y + 40) particles.push({ type: 'debris', x: gm.x, y: gm.y - 16, vx: rand(-30, 30), vy: -40, life: 0.8, max: 0.8, size: 2.5, grav: 0.6, color: '#e8e0d0' }); // chute gone
+      gm.chute = !!g[6];
     }
     for (const id of gems.keys()) if (!gseen.has(id)) gems.delete(id);
     flags.length = 0;
@@ -1170,6 +1207,8 @@
     leaderId = tie ? 0 : bestId;
     if (m.wd !== undefined) windNow = m.wd;
     if (m.ev) setEvent(m.ev[0], m.ev[1]); else if (curEvent) setEvent(null);
+    if (m.pz && !paused) { paused = m.pz; pausedLeft = roundEndAt ? Math.max(0, roundEndAt - Date.now()) : 0; } // joined while paused
+    else if (!m.pz && paused) paused = null;
   }
 
   function fx(m) {
@@ -1329,7 +1368,7 @@
         // make it obvious who got it: yours is big and bright, others show their name
         const mine = m.id === myId, who = mine ? null : remotes.get(m.id);
         sfx.gem(m.x, m.y, mine);
-        if (mine) { me.gemFlash = 1; particles.push({ type: 'text', x: m.x, y: m.y - 14, vx: 0, vy: -45, life: 1.4, max: 1.4, text: '+' + m.v + ' ◆', color: '#7ff7ff', grav: 0, big: true }); }
+        if (mine) { me.gemFlash = 1; particles.push({ type: 'text', x: m.x, y: m.y - 14, vx: 0, vy: -45, life: 1.4, max: 1.4, text: '+' + m.v + ' ◆' + (m.air ? ' mid-air!' : ''), color: '#7ff7ff', grav: 0, big: true }); }
         else particles.push({ type: 'text', x: m.x, y: m.y - 12, vx: 0, vy: -35, life: 1.1, max: 1.1, text: (who ? who.name : '?') + ' +' + m.v, color: who ? who.color : '#bbb', grav: 0 });
         for (let i = 0; i < 10; i++) { const a = Math.random() * TAU; particles.push({ type: 'spark', x: m.x, y: m.y, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, life: 0.4, max: 0.4, size: 1.6, grav: 0, color: '#aef8ff' }); }
         break;
@@ -1651,6 +1690,7 @@
     ['botAdd', 'Add a bot', ['KeyB']],
     ['botDel', 'Remove a bot', ['KeyN']],
     ['help', 'Show / hide help', ['KeyH']],
+    ['pause', 'Pause / resume (for everyone)', ['KeyP']],
     ['keys', 'Key config (this menu)', ['KeyK']],
   ];
   let binds = {};
@@ -1675,6 +1715,8 @@
   const keyLabel = (id) => binds[id].filter(Boolean).map(keyName).join('/') || '—';
 
   function onAction(id) {
+    if (id === 'pause') { net({ t: 'pause' }); return; }
+    if (paused && id !== 'help' && id !== 'keys') return; // frozen
     if (id === 'jump') {
       if (me.rope.state !== 0) {
         if (me.rope.state === 2) me.vy -= 60;
@@ -2571,6 +2613,22 @@
       ctx.beginPath(); ctx.arc(0, 0, s * (1.4 + ph * 2.6), 0, TAU); ctx.stroke();
     }
     ctx.globalCompositeOperation = 'source-over';
+    if (g.chute) { // parachute: canopy with stripes and lines down to the crystal, swaying
+      ctx.save();
+      ctx.rotate(Math.sin(time * 1.7 + g.id) * 0.18);
+      const cw = s * 2.2, cy = -s * 3.2;
+      ctx.strokeStyle = 'rgba(230,225,215,0.8)'; ctx.lineWidth = 0.7;
+      ctx.beginPath(); ctx.moveTo(-cw, cy); ctx.lineTo(0, -s * 0.6); ctx.lineTo(cw, cy); ctx.moveTo(-cw * 0.35, cy - s * 0.4); ctx.lineTo(0, -s * 0.6); ctx.lineTo(cw * 0.35, cy - s * 0.4); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-cw, cy); ctx.quadraticCurveTo(0, cy - s * 2.6, cw, cy);
+      for (let k = 3; k >= 0; k--) ctx.quadraticCurveTo(-cw + (k + 0.5) * cw / 2, cy - s * 0.35, -cw + k * cw / 2, cy);
+      ctx.closePath();
+      ctx.fillStyle = g.v >= 3 ? '#ff8cf7' : '#7ff7ff'; ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.75)';
+      ctx.beginPath(); ctx.moveTo(-cw * 0.2, cy - s * 0.15); ctx.quadraticCurveTo(0, cy - s * 2.55, cw * 0.2, cy - s * 0.15); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = 'rgba(20,15,40,0.8)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(-cw, cy); ctx.quadraticCurveTo(0, cy - s * 2.6, cw, cy); ctx.stroke();
+      ctx.restore();
+    }
     ctx.translate(0, g.embedded ? 0 : Math.sin(time * 3 + g.id) * 1.2);
     // faceted crystal: shaded facets around an off-centre apex, with a hard dark outline. Small ones are a
     // tall rhombus; big ones a wide hexagonal cut with a flat table on top, so the two read apart by
@@ -3133,10 +3191,21 @@
       ctx.fillText(`Respawning in ${left.toFixed(1)}s`, W / 2, H / 2 + 8);
     }
 
+    if (paused) {
+      ctx.fillStyle = 'rgba(8,6,20,0.55)'; ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = 'center';
+      ctx.font = '900 46px system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText('PAUSED', W / 2 + 2, H * 0.42 + 2);
+      ctx.fillStyle = '#ffb347'; ctx.fillText('PAUSED', W / 2, H * 0.42);
+      ctx.font = '600 15px system-ui, sans-serif';
+      const sub = `by ${paused} · press ${keyLabel('pause')} to resume (anyone can)`;
+      ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillText(sub, W / 2 + 1.5, H * 0.42 + 31.5);
+      ctx.fillStyle = '#f4ecdf'; ctx.fillText(sub, W / 2, H * 0.42 + 30);
+    }
     // help
     if (showHelp) {
       const k = keyLabel;
-      const lines = ['Mouse: aim', 'LMB: fire (hold = power)', 'RMB: shoot / release rope', `${k('left')} ${k('right')}: walk · swing`, `${k('up')} ${k('down')}: climb rope · jump`, `${k('jump')}: jump / let go`, `${k('jet')} (hold): jetpack`, `${k('dig')} / middle mouse: dig`, `${k('prev')} ${k('next')}, wheel: weapon`, '1…0 (press again): next row of weapons', `${k('botAdd')} ${k('botDel')}: add / remove bot`, `${k('keys')} / Esc: key config`, `${k('help')}: hide help`];
+      const lines = ['Mouse: aim', 'LMB: fire (hold = power)', 'RMB: shoot / release rope', `${k('left')} ${k('right')}: walk · swing`, `${k('up')} ${k('down')}: climb rope · jump`, `${k('jump')}: jump / let go`, `${k('jet')} (hold): jetpack`, `${k('dig')} / middle mouse: dig`, `${k('prev')} ${k('next')}, wheel: weapon`, '1…0 (press again): next row of weapons', `${k('botAdd')} ${k('botDel')}: add / remove bot`, `${k('keys')} / Esc: key config`, `${k('pause')}: pause (everyone)`, `${k('help')}: hide help`];
       const hw = 215, hh = lines.length * 16 + 14, hx = W - hw - 16, hy = H - hh - 16;
       ctx.globalAlpha = clamp(helpTimer, 0, 1);
       ctx.fillStyle = 'rgba(12,10,26,0.6)';
@@ -3171,6 +3240,16 @@
     const dt = Math.min(0.05, (nowMs - last) / 1000);
     last = nowMs;
     time += dt;
+    if (terrain && paused) { // frozen: just keep drawing (and let messages fade)
+      if (roundEndAt) roundEndAt = Date.now() + pausedLeft;
+      if (announce) { announce.t -= dt; if (announce.t <= 0) announce = null; }
+      for (const f of feed) f.t -= dt;
+      while (feed.length && feed[0].t <= 0) feed.shift();
+      updateCamera(dt);
+      render();
+      requestAnimationFrame(frame);
+      return;
+    }
     updateMapClock(dt);
     if (terrain) {
       if (me.alive) {

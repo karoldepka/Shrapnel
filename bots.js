@@ -95,7 +95,7 @@ module.exports = function createBots(api) {
 
   const bots = () => [...api.players.values()].filter((p) => p.bot);
   const humans = () => [...api.players.values()].filter((p) => !p.bot && p.joined).length;
-  const cdReady = (p, wi) => Date.now() - (p.lastFire[wi] || 0) > WEAPONS[wi].cooldown * 1000;
+  const cdReady = (p, wi) => api.now() - (p.lastFire[wi] || 0) > WEAPONS[wi].cooldown * 1000;
 
   function makeBot() {
     const used = new Set([...api.players.values()].map((p) => p.name));
@@ -148,7 +148,7 @@ module.exports = function createBots(api) {
       if (dist < 420 && cdReady(p, DRILL) && !steelBetween(T, b.x, b.y, tgt.x, tgt.y)) consider(8.5, { w: DRILL, angle: direct + gauss() * D.aimErr, power: 1 });
     }
     // airstrikes are rare: one bot at a time, now and then, at targets far away under open sky
-    if (dist > 450 && Date.now() - lastAirstrike > 15000 && cdReady(p, AIRSTRIKE) && Math.random() < 0.25 && openSky(T, tgt.x, tgt.y)) { lastAirstrike = Date.now(); consider(6.5, { w: AIRSTRIKE, angle: direct, power: 1 }); }
+    if (dist > 450 && api.now() - lastAirstrike > 15000 && cdReady(p, AIRSTRIKE) && Math.random() < 0.25 && openSky(T, tgt.x, tgt.y)) { lastAirstrike = api.now(); consider(6.5, { w: AIRSTRIKE, angle: direct, power: 1 }); }
     // Artillery is worth the planning when nothing direct is good: the target is behind cover, or far.
     const artilleryValue = !los ? 9 : dist < 250 ? 3 : dist < 600 ? 6 : 6.5;
     if (bestDirect && bestDirect.score >= artilleryValue) return bestDirect.plan;
@@ -255,7 +255,7 @@ module.exports = function createBots(api) {
         const fight = best && Math.hypot(best.x - b.x, best.y - b.y) < 200 && !T.raycast(b.x, b.y, best.x, best.y, R + 2, R + 2);
         if (!fight) {
           let gs = 1e9;
-          const tnow = Date.now();
+          const tnow = api.now();
           ai.badGems = ai.badGems || new Map();
           for (const g of api.gems()) {
             if (g.dead || g.y > C.WATER_Y - 10 || (ai.badGems.get(g.id) || 0) > tnow) continue;
@@ -345,7 +345,7 @@ module.exports = function createBots(api) {
     ai.scanT = (ai.scanT || 0) - dt;
     if (ai.scanT <= 0 && !(ai.shieldT > 0)) {
       ai.scanT = 0.1;
-      if ((p.defEnergy ?? 1) > 0.3 && !(p.bubbleUntil > Date.now())) {
+      if ((p.defEnergy ?? 1) > 0.3 && !(p.bubbleUntil > api.now())) {
         for (const q of api.projectiles()) {
           if (q.owner === p.id || q.stuck || q.att || q.dead || q.pulling) continue;
           const dx = b.x - q.x, dy = b.y - q.y, d = Math.hypot(dx, dy), sp = Math.hypot(q.vx, q.vy);
@@ -415,7 +415,7 @@ module.exports = function createBots(api) {
       p.digOn = !tgt && !!ai.gem && ai.gem.embedded && gemD < DIG_REACH && b.rope.state === 0;
       if (p.digOn && hardOnLine(T, b.x, b.y, ai.gem.x, ai.gem.y, 40)) { // steel right ahead: give up on this crystal for a while
         p.digOn = false;
-        (ai.badGems || (ai.badGems = new Map())).set(ai.gem.id, Date.now() + 8000);
+        (ai.badGems || (ai.badGems = new Map())).set(ai.gem.id, api.now() + 8000);
         ai.gem = null; ai.thinkT = 0;
       }
       if (p.digOn) p.aim = Math.atan2(ai.gem.y - b.y, ai.gem.x - b.x);

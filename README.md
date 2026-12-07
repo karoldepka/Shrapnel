@@ -26,6 +26,7 @@ Open http://localhost:3000. Other players on your network join with the `network
 | 1–9, 0, Q/E, mouse wheel | Switch weapon. The weapons sit in a grid with one column per number key: press a number again to go down its column (e.g. 1 → Bazooka, Molotov, Dynamite) |
 | B / N | Add / remove a bot |
 | H | Toggle the help box |
+| P | Pause or resume the game for everyone on the server. Everything freezes, including the round timer; the screen says who paused. |
 | Esc / K | Open the menu: match and map settings, and key bindings. Click a key slot and press a key to rebind it, or pick a preset (WASD, ESDF, arrows). Bindings are saved in the browser. |
 
 ## Weapons
@@ -86,11 +87,17 @@ Random events (the Random events setting: off, sometimes, often) start every min
 - **Frenzy**: all damage ×1.5 and every weapon reloads twice as fast.
 - **Crystal rush** (Harvester): crystals pour from the sky.
 
+Crystals that fall from the sky (with the Crystals from the sky setting, or in a crystal rush) drift down slowly on little parachutes and sway in the wind. Grab one in mid-air, with the jetpack or the rope, before anyone else gets it; a blast nearby tears off the chute and it drops.
+
+When someone gets close to winning (about 80% of the target, and again at 2 to go), or 30 s are left on the clock, everyone gets a warning.
+
 Besides multi-kills and sprees, kills can earn **First blood** (the first kill of the round), **Revenge** (killing whoever killed you last) and **Kingslayer** (killing the crowned leader); everyone sees these in the feed.
 
 **Settings**: the first player picks the match and map settings on the join screen (under "Match & map settings"). Anyone can change them in game from the Esc menu; changing the mode or a map setting starts a new round on a new map. Numeric settings have presets plus a "Custom…" entry for any value. Settings include:
 - Match: mode, time limit, crystals or captures to win, crystals lost on death, crystals on the map, respawn speed, crystals from the sky, crystal magnet range, crystal shield, friendly fire, health regen, random events, power-ups, sentry turrets, rolling boulders, explosive barrels, armor pickups, name filter. Weapons: wind, missile turn rate.
 - Map: style, land cover (% of the map that is land), land thickness, brick & steel buildings, boulders, water, roof, moving platforms, jump pads, portal pairs.
+
+If you lose the connection, the game reconnects by itself and you keep your score (for 2 minutes). When the last player leaves, the server waits 45 s before it removes the bots and starts a new map, so a quick reload does not end the round.
 
 "Export" saves the settings, bot setup and key bindings as a JSON file (and copies it to the clipboard); "Import" loads one. When the time runs out, the player with the most crystals (Harvester) or kills (Deathmatch), or the team with more captures, wins.
 
