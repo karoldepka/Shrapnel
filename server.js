@@ -43,6 +43,7 @@ let seed, terrain, carves, style = -1, mapStart = Date.now();
 // change them from the in-game menu. Changing a `map` setting (mode, style, land...) starts a new round.
 let cfg = S.cleanSettings({});
 let mode = cfg.mode;
+let wOff = S.weaponsOff(cfg); // per weapon index: switched off in the settings
 const GEM_GRAB = 50;   // pickup distance from a player's centre
 const BIG_GRAB = 72; // big crystals are easier to grab
 // loose crystals closer than cfg.magnet px fly to the player (big ones from 1.4x further); 0 = off
@@ -65,11 +66,14 @@ let nextSentryId = 1;
 const rollers = [];
 let nextRollerId = 1;
 let firstBlood = false;
+const recentPlayers = new Map(); // reconnect token -> score of a player who dropped out recently
+const EMPTY_GRACE = 45000;
+let emptySince = 0; // when the last human left (the game is kept for EMPTY_GRACE ms)
 let windBase = 0, wind = 0; // px/s² sideways push on thrown and launched things
 
 const mapOpts = () => ({ cover: cfg.cover, land: cfg.land, hard: cfg.hard, water: cfg.water, roof: cfg.roof, movers: cfg.movers, rocks: cfg.rocks, pads: cfg.pads, portals: cfg.portals });
 function settingsInfo() {
-  return { cfg, mode, target: cfg.target, timeLimit: cfg.time, loss: cfg.loss, endsIn: roundEndAt ? Math.max(0, roundEndAt - Date.now()) : 0, opts: mapOpts() };
+  return { cfg, mode, target: cfg.target, timeLimit: cfg.time, loss: cfg.loss, endsIn: roundEndAt ? Math.max(0, roundEndAt - now()) : 0, opts: mapOpts() };
 }
 // Returns true if a setting that needs a new map changed (the caller then restarts the round).
 function applySettings(msg) {
@@ -77,9 +81,11 @@ function applySettings(msg) {
   const restart = S.SETTINGS.some((st) => st.map && next[st.key] !== cfg[st.key]);
   const timeChanged = next.time !== cfg.time, filterChanged = next.filter !== cfg.filter;
   cfg = next;
+  wOff = S.weaponsOff(cfg);
+  for (const p of players.values()) if (wOff[p.weapon]) { p.laserOn = false; p.flameOn = false; p.defOn = false; }
   if (timeChanged) {
     roundEndAt = cfg.time ? roundStart + cfg.time * 60000 : 0;
-    if (roundEndAt && roundEndAt < Date.now() + 10000) roundEndAt = Date.now() + 10000; // don't end a round instantly
+    if (roundEndAt && roundEndAt < now() + 10000) roundEndAt = now() + 10000; // don't end a round instantly
   }
   if (filterChanged) for (const p of players.values()) if (!p.bot) p.name = displayName(p.rawName || p.name);
   if (restart) setMode(cfg.mode);
@@ -88,7 +94,7 @@ function applySettings(msg) {
 // Round over: announce the winner (id 0 = nobody scored) and start a new map 6 s later.
 function finishRound(winner, reason) {
   if (roundOverAt) return;
-  roundOverAt = Date.now() + 6000;
+  roundOverAt = now() + 6000;
   roundEndAt = 0;
   const team = winner && winner.team !== undefined && winner.isTeam ? winner.team : -1;
   broadcast({ t: 'win', id: winner && !winner.isTeam ? winner.id : 0, name: winner ? winner.name : '', team, reason, mode });
@@ -130,7 +136,7 @@ function newMap() {
   else if (forced >= 0) style = forced;
   else { let n; do { n = (Math.random() * S.STYLES.length) | 0; } while (n === style && S.STYLES.length > 1); style = n; }
   terrain = new S.Terrain(seed, style, mapOpts());
-  mapStart = Date.now();
+  mapStart = now();
   carves = [];
   projectiles.length = 0;
   flames.length = 0;
@@ -164,15 +170,16 @@ function setMode(m) {
 // New map + reset scores for everyone currently in the game.
 function startRound() {
   roundOverAt = 0;
-  roundStart = Date.now();
+  roundStart = now();
   roundEndAt = cfg.time ? roundStart + cfg.time * 60000 : 0;
   teamScore[0] = teamScore[1] = 0;
   assignTeams();
   newMap();
   broadcast({ t: 'map', seed, style, ...settingsInfo() });
+  timeWarned = false;
   for (const p of players.values()) {
     if (!p.joined) continue;
-    p.kills = 0; p.deaths = 0; p.gems = 0; p.streak = 0; p.armor = 0;
+    p.kills = 0; p.deaths = 0; p.gems = 0; p.streak = 0; p.armor = 0; p.warnedLeft = 0;
     spawnPlayer(p);
   }
 }
@@ -248,6 +255,7 @@ function updateFlags(dt) {
         p.caps = (p.caps || 0) + 1;
         broadcast({ t: 'fx', k: 'flag', e: 'cap', team: theirs.team, id: p.id, x: f.x, y: f.y, s: teamScore.slice() });
         if (teamScore[p.team] >= cfg.caps) finishRound({ isTeam: true, team: p.team, name: TEAM_NAMES[p.team] + ' team' }, 'caps');
+        else if (cfg.caps - teamScore[p.team] === 1) broadcast({ t: 'near', team: p.team, left: 1 });
       }
     }
   }
@@ -335,6 +343,17 @@ function updateBarrels(dt) {
     }
     setTimeout(() => { if (barrels.length < cfg.barrels) placeBarrel(); }, 30000);
   }
+}
+
+// Tell everyone when someone is about to win, so the end of a round never comes out of nowhere:
+// a first warning within ~20% of the crystal target, and again at the last few.
+let timeWarned = false;
+function warnNearWin(p, left) {
+  const first = Math.max(3, Math.round(cfg.target * 0.2));
+  const stage = left <= 2 ? 2 : left <= first ? 1 : 0;
+  if (!stage || (p.warnedLeft || 0) >= stage) return;
+  p.warnedLeft = stage;
+  broadcast({ t: 'near', id: p.id, left });
 }
 
 // The player wearing the crown: alone in the lead (kills in Deathmatch, crystals in Harvester).
@@ -568,7 +587,7 @@ function placeGem(initial) {
 }
 function rainGem(initial) {
   const x = rand(140, C.MAP_W - 140), y = initial ? rand(-400, -20) : rand(-60, -20);
-  gems.push({ id: nextGemId++, x, y, vx: rand(-20, 20), vy: rand(0, 60), v: Math.random() < 0.2 ? 3 : 1, embedded: false, age: 1, sky: 1 });
+  gems.push({ id: nextGemId++, x, y, vx: rand(-20, 20), vy: rand(0, 60), v: Math.random() < 0.2 ? 3 : 1, embedded: false, age: 1, sky: 1, chute: true });
 }
 
 function placeSurfaceGem() {
@@ -628,15 +647,18 @@ function updateGems(dt) {
     g.age = (g.age || 0) + dt;
     if (terrain.movers.length) { // resting on a platform: ride along with it
       const pt = terrain.moverPartAt(g.x, g.y, 2);
-      if (pt) { const m = terrain.movers[terrain.lastMover]; g.y = pt[1] - pt[3] - 4; g.vy = Math.min(g.vy, m.vy); g.x += m.vx * dt; g.vx = 0; }
+      if (pt) { g.chute = false; const m = terrain.movers[terrain.lastMover]; g.y = pt[1] - pt[3] - 4; g.vy = Math.min(g.vy, m.vy); g.x += m.vx * dt; g.vx = 0; }
     }
-    g.vy = Math.min(600, g.vy + C.GRAVITY * dt);
+    if (g.chute) { // floating down on a little parachute, swaying in the wind: grab it in mid-air
+      g.vy = Math.min(g.vy + C.GRAVITY * dt, 55);
+      g.vx += ((wind * 0.25 + Math.sin(g.age * 1.7 + g.id) * 28) - g.vx) * Math.min(1, dt * 2);
+    } else g.vy = Math.min(600, g.vy + C.GRAVITY * dt);
     const steps = Math.max(1, Math.ceil((Math.hypot(g.vx, g.vy) * dt) / 2));
     for (let i = 0; i < steps; i++) {
       const nx = g.x + (g.vx * dt) / steps;
       if (terrain.solid(nx, g.y)) g.vx *= -0.4; else g.x = nx;
       const ny = g.y + (g.vy * dt) / steps;
-      if (terrain.solid(g.x, ny + 3)) { g.vy = g.vy > 80 ? -g.vy * 0.35 : 0; g.vx *= 0.8; break; }
+      if (terrain.solid(g.x, ny + 3)) { g.vy = g.vy > 80 ? -g.vy * 0.35 : 0; g.vx *= 0.8; g.chute = false; break; } // landed: the chute folds
       g.y = ny;
     }
     if (g.y > C.WATER_Y + 2 || g.y > C.MAP_H + 50 || g.x < -100 || g.x > C.MAP_W + 100) {
@@ -661,8 +683,9 @@ function updateGems(dt) {
       if (!p.alive || Math.hypot(p.x - g.x, p.y - g.y) > grab) continue;
       g.dead = true;
       p.gems += g.v;
-      broadcast({ t: 'fx', k: 'gem', x: g.x, y: g.y, id: p.id, v: g.v });
+      broadcast({ t: 'fx', k: 'gem', x: g.x, y: g.y, id: p.id, v: g.v, air: g.chute ? 1 : 0 });
       if (p.gems >= cfg.target) finishRound(p, 'target');
+      else warnNearWin(p, cfg.target - p.gems);
       break;
     }
   }
@@ -677,7 +700,17 @@ let nextProjId = 1;
 let nextCrateId = 1;
 let lastCrateAt = Date.now();
 
-const now = () => Date.now();
+// The game clock. It stops while the game is paused, so every timer (round, power-ups, events, cooldowns)
+// simply waits.
+let pausedAt = 0, pausedTotal = 0, pausedBy = '';
+const now = () => (pausedAt || Date.now()) - pausedTotal;
+function setPause(on, by) {
+  if (!!pausedAt === on) return;
+  if (on) { pausedAt = Date.now(); pausedBy = by; }
+  else { pausedTotal += Date.now() - pausedAt; pausedAt = 0; }
+  broadcast({ t: 'pause', on: on ? 1 : 0, by, endsIn: roundEndAt ? Math.max(0, roundEndAt - now()) : 0 });
+  console.log(`[pause] ${on ? 'paused' : 'resumed'} by ${by}`);
+}
 const rand = (a, b) => a + Math.random() * (b - a);
 
 function send(p, msg) {
@@ -816,7 +849,7 @@ function explode(x, y, radius, damage, ownerId, weapon, kind) {
   for (const g of gems) {
     if (g.embedded) continue;
     const d = Math.hypot(g.x - x, g.y - y);
-    if (d < reach && d > 0.5) { const f = (1 - d / reach) * (150 + radius * 8); g.vx += ((g.x - x) / d) * f; g.vy += ((g.y - y) / d) * f - 60; }
+    if (d < reach && d > 0.5) { const f = (1 - d / reach) * (150 + radius * 8); g.vx += ((g.x - x) / d) * f; g.vy += ((g.y - y) / d) * f - 60; g.chute = false; } // a blast shreds the parachute
   }
   for (const b of barrels) if (!b.boomAt && Math.hypot(b.x - x, b.y - y) < radius + 12) igniteBarrel(b, ownerId, 130 + Math.random() * 90); // chain reaction
   for (const s of sentries) { const d = Math.max(0, Math.hypot(s.x - x, s.y - 6 - y) - 8); if (d < reach) damageSentry(s, damage * (1 - d / reach) * 1.2, ownerId); }
@@ -862,7 +895,7 @@ function spawnProjectile(o) {
 function handleFire(p, msg) {
   if (!p.alive) return;
   const w = WEAPONS[msg.w | 0];
-  if (!w) return;
+  if (!w || wOff[msg.w | 0]) return;
   const t = now();
   const last = p.lastFire[msg.w | 0] || 0;
   if (t - last < w.cooldown * 1000 * 0.85 * (event && event.k === 'frenzy' ? 0.5 : 1)) return;
@@ -1729,12 +1762,13 @@ function snapshot() {
     p: ps,
     pr: projectiles.map((q) => [q.id, q.type === 'vortexDone' ? 'vortex' : q.type, r1(q.x), r1(q.y), r1(q.vx), r1(q.vy), q.fuse ? r1(q.fuse - q.age) : -1, q.owner, q.flag || 0]),
     cr: crates.map((c) => [c.id, r1(c.x), r1(c.y), c.landed ? 1 : 0]),
-    gm: mode === 'harvest' ? gems.map((g) => [g.id, r1(g.x), r1(g.y), g.v, g.embedded ? 1 : 0, g.spill ? 1 : 0]) : null,
+    gm: mode === 'harvest' ? gems.map((g) => [g.id, r1(g.x), r1(g.y), g.v, g.embedded ? 1 : 0, g.spill ? 1 : 0, g.chute ? 1 : 0]) : null,
     fg: mode === 'ctf' ? flags.map((f) => [f.team, r1(f.x), r1(f.y), f.carrier, f.home ? 1 : 0, r1(f.hx), r1(f.hy)]) : null,
     ts: mode === 'ctf' ? teamScore : null,
     ar: armors.filter((a) => !a.taken).map((a) => [a.id, r1(a.x), r1(a.y)]),
     pu: powers.filter((a) => !a.taken).map((a) => [a.id, r1(a.x), r1(a.y), a.kind]),
     br: barrels.map((b) => [b.id, r1(b.x), r1(b.y), b.boomAt ? 1 : 0]),
+    pz: pausedAt ? pausedBy : 0,
     ev: event ? [event.k, Math.round((event.until - now()) / 100) / 10] : 0,
     rb: rollers.length ? rollers.map((b) => [b.id, r1(b.x), r1(b.y), r1(b.r), Math.round(b.rot * 100) / 100]) : undefined,
     sn: sentries.length ? sentries.map((s) => [s.id, r1(s.x), r1(s.y), Math.round(s.aim * 100) / 100, Math.round((s.hp / SENTRY.hp) * 100) / 100, s.target && s.lockT < SENTRY.lock ? 1 : 0, s.target]) : undefined,
@@ -1776,6 +1810,8 @@ const bots = createBots({
   armors: () => armors,
   powers: () => powers,
   projectiles: () => projectiles,
+  now,
+  weaponOff: (wi) => !!wOff[wi],
   event: () => (event ? event.k : null),
   wind: () => wind,
   flags: () => flags,
@@ -1817,17 +1853,24 @@ wss.on('connection', (ws) => {
         p.rawName = String(msg.name || 'Ninja').replace(/[<>]/g, '').trim().slice(0, 16) || 'Ninja';
         p.color = p.baseColor = /^#[0-9a-fA-F]{6}$/.test(msg.color) ? msg.color : '#e74c3c';
         p.skin = msg.skin === 1 ? 1 : 0; // 0 ninja, 1 winged hussar
-        const firstHuman = ![...players.values()].some((q) => q.joined && !q.bot);
+        let firstHuman = ![...players.values()].some((q) => q.joined && !q.bot);
+        if (firstHuman && emptySince) firstHuman = false; // back within the grace period: the game goes on as it was
+        emptySince = 0;
+        p.tok = typeof msg.tok === 'string' ? msg.tok.slice(0, 40) : '';
+        const back = p.tok && recentPlayers.get(p.tok);
+        if (back && back.until > now()) { p.kills = back.kills; p.deaths = back.deaths; p.gems = back.gems; p.caps = back.caps; }
+        if (p.tok) recentPlayers.delete(p.tok);
         // the first player to arrive decides the match + map settings and bots; later joiners keep them
         if (firstHuman) {
           const restart = applySettings(msg.cfg || {});
           if (restart || !terrain) newMap();
-          roundOverAt = 0; roundStart = Date.now(); roundEndAt = cfg.time ? roundStart + cfg.time * 60000 : 0;
+          roundOverAt = 0; roundStart = now(); roundEndAt = cfg.time ? roundStart + cfg.time * 60000 : 0;
           teamScore[0] = teamScore[1] = 0;
         }
         p.name = displayName(p.rawName);
         p.joined = true;
         joinTeam(p);
+        if (back && back.until > now() && mode === 'ctf' && (back.team === 0 || back.team === 1)) p.team = back.team;
         send(p, { t: 'welcome', id: p.id, seed, style, carves, ...settingsInfo() });
         spawnPlayer(p);
         broadcast({ t: 'info', m: `${p.name} joined` });
@@ -1851,7 +1894,8 @@ wss.on('connection', (ws) => {
         p.jet = !!msg.j;
         break;
       }
-      case 'fire': handleFire(p, msg); break;
+      case 'pause': if (p.joined) setPause(!pausedAt, p.name); break;
+      case 'fire': if (!pausedAt) handleFire(p, msg); break;
       case 'drown': drown(p); break;
       case 'dig': p.digOn = !!msg.on && p.alive; break;
       case 'settings': {
@@ -1864,7 +1908,7 @@ wss.on('connection', (ws) => {
       }
       case 'dg': { // a human's dig bite, carved locally first so their character can move straight in
         const x = +msg.x, y = +msg.y, t = now();
-        if (!p.alive || !Number.isFinite(x) || !Number.isFinite(y)) break;
+        if (pausedAt || !p.alive || !Number.isFinite(x) || !Number.isFinite(y)) break;
         if (Math.hypot(x - p.x, y - p.y) > C.PLAYER_R + 3 + 30 || t - (p.lastDg || 0) < 45) break;
         p.lastDg = t;
         if (terrain.circleHit(x, y, DIG_RADIUS)) carveOnly(x, y, DIG_RADIUS, 3);
@@ -1872,15 +1916,15 @@ wss.on('connection', (ws) => {
       }
       case 'flame':
         if (msg.on && p.alive) p.weapon = FLAME; // the state update saying so may not have arrived yet
-        p.flameOn = !!msg.on && p.alive && (p.fuel ?? 1) > 0.05;
+        p.flameOn = !!msg.on && p.alive && (p.fuel ?? 1) > 0.05 && !wOff[FLAME];
         break;
       case 'shield':
         if (!msg.on) p.defOn = false;
-        else if (p.alive && (p.defEnergy ?? 1) > 0.1) { p.weapon = DEFLECT; p.defOn = true; }
+        else if (p.alive && (p.defEnergy ?? 1) > 0.1 && !wOff[DEFLECT]) { p.weapon = DEFLECT; p.defOn = true; }
         break;
       case 'laser':
         if (!msg.on) p.laserOn = false;
-        else if (p.alive && p.laserEnergy > 0.1) p.laserOn = true;
+        else if (p.alive && p.laserEnergy > 0.1 && !wOff[LASER]) p.laserOn = true;
         break;
       case 'bots': {
         if (!p.joined) return;
@@ -1901,8 +1945,15 @@ wss.on('connection', (ws) => {
       broadcast({ t: 'info', m: `${p.name} left` });
       console.log(`[leave] ${p.name} (#${p.id}), ${players.size} connected`);
     }
-    bots.maintain(); // bots leave when the last human does
-    if (players.size === 0) newMap(); // fresh terrain for the next session
+    if (p.joined && !p.bot) {
+      // keep their score for a while: a dropped connection that comes back picks up where it left off
+      if (p.tok) recentPlayers.set(p.tok, { kills: p.kills, deaths: p.deaths, gems: p.gems, caps: p.caps || 0, team: p.team, until: now() + 120000 });
+      // the last human gone: keep the map and bots a little longer in case they reconnect
+      if (![...players.values()].some((q) => q.joined && !q.bot)) emptySince = now();
+    }
+    if (pausedAt && ![...players.values()].some((q) => q.joined && !q.bot)) setPause(false, p.name); // nobody left to resume it
+    if (!emptySince) bots.maintain();
+    if (players.size === 0) newMap(); // nobody at all (not even bots): fresh terrain for the next session
   });
 });
 
@@ -1920,6 +1971,11 @@ function sanitizeRope(r) {
 let tickCount = 0;
 let lastTick = now();
 setInterval(() => {
+  if (pausedAt) { // frozen: only keep the snapshots coming
+    if (++tickCount % (C.TICK_HZ / C.SNAP_HZ) === 0 && players.size) broadcast(snapshot());
+    lastTick = now();
+    return;
+  }
   const t = now();
   const dt = Math.min(0.05, (t - lastTick) / 1000);
   lastTick = t;
@@ -1947,7 +2003,14 @@ setInterval(() => {
   updateRegen(dt);
   gadgetFx();
   if (roundEndAt && t >= roundEndAt && !roundOverAt) finishRound(leader(), 'time');
+  if (roundEndAt && !roundOverAt && !timeWarned && roundEndAt - t < 30000 && cfg.time >= 1) { timeWarned = true; broadcast({ t: 'near', time: 30 }); }
   if (roundOverAt && t >= roundOverAt) startRound();
+  if (emptySince && t - emptySince > EMPTY_GRACE) { // nobody came back: bots leave, fresh map next time
+    emptySince = 0;
+    bots.maintain();
+    if (![...players.values()].some((q) => q.joined && !q.bot)) newMap();
+  }
+  if (tickCount % 600 === 0) for (const [k, v] of recentPlayers) if (v.until < t) recentPlayers.delete(k);
   for (const p of players.values()) {
     if (p.joined && !p.alive && t >= p.respawnAt) spawnPlayer(p);
   }

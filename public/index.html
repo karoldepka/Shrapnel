@@ -59,6 +59,10 @@
     .cfg label { margin: 10px 0 4px; font-size: 10px; letter-spacing: 1px; }
     .cfg select { padding: 6px 7px; font-size: 13px; }
     .cfghead { grid-column: 1 / -1; margin: 14px 0 0; padding-bottom: 3px; border-bottom: 1px solid #3c3658; font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: #ffb347; }
+    .cfg .wlist { grid-column: 1 / -1; }
+    .wchecks { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 2px 10px; }
+    .cfg .wchk { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; letter-spacing: 0; text-transform: none; color: #ddd4ee; cursor: pointer; }
+    .wchk input { margin: 0; accent-color: #ffb347; }
     details { margin-top: 14px; }
     summary { cursor: pointer; font-size: 12px; text-transform: uppercase; letter-spacing: 1.5px; color: #ffb347; }
     .btns { display: flex; gap: 8px; }
@@ -103,6 +107,7 @@
         <b>1–9, 0 / Wheel</b><span>Switch weapon (press a number again for the next row)</span>
         <b>B / N</b><span>Add / remove a bot</span>
         <b>Esc / K</b><span>Menu: match settings, keys</span>
+        <b>P</b><span>Pause / resume (pauses the game for everyone)</span>
       </div>
       <details><summary>Pickups &amp; map things</summary>
         <div class="controls">
