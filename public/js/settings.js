@@ -55,20 +55,19 @@ function buildCfgForm(el, values) {
     const d = document.createElement('div');
     if (st.only) d.dataset.only = st.only;
     const l = document.createElement('label'); l.textContent = st.label; d.appendChild(l);
-    if (st.list) { // weapon on/off: a checkbox per weapon (checked = allowed)
+    if (st.list) { // on/off switches (weapons, events): a checkbox each, ticked = allowed
       d.className = 'wlist';
-      l.textContent = 'Weapons allowed (untick to disable)';
       const box = document.createElement('div'); box.className = 'wchecks';
-      const cbs = WEAPONS.map((w) => {
+      const cbs = st.list.map(([, name]) => {
         const lab = document.createElement('label'); lab.className = 'wchk';
         const cb = document.createElement('input'); cb.type = 'checkbox';
-        lab.appendChild(cb); lab.appendChild(document.createTextNode(w.name)); box.appendChild(lab);
+        lab.appendChild(cb); lab.appendChild(document.createTextNode(name)); box.appendChild(lab);
         return cb;
       });
       d.appendChild(box); el.appendChild(d);
       inputs[st.key] = {
-        get: () => WEAPONS.filter((_, i) => !cbs[i].checked).map((w) => w.key).join(','),
-        set: (v) => { const off = String(v || '').split(','); WEAPONS.forEach((w, i) => { cbs[i].checked = !off.includes(w.key); }); },
+        get: () => st.list.filter((_, i) => !cbs[i].checked).map(([k]) => k).join(','),
+        set: (v) => { const off = String(v || '').split(','); st.list.forEach(([k], i) => { cbs[i].checked = !off.includes(k); }); },
       };
       continue;
     }

@@ -11,7 +11,11 @@ function scheduleEvent() {
   nextEventAt = !cfg.events ? 0 : every > 0 ? now() + every * 1000 : now() + (rand(45, 80) * 1000) / cfg.events;
 }
 function startEvent() {
-  const kinds = process.env.EVENT_ONLY ? [process.env.EVENT_ONLY] : Object.keys(EVENTS).filter((k) => k !== lastEventK && (!EVENTS[k].harvest || mode === 'harvest'));
+  const off = String(cfg.evoff || '').split(',');
+  const ok = Object.keys(EVENTS).filter((k) => !off.includes(k) && (!EVENTS[k].harvest || mode === 'harvest'));
+  const fresh = ok.filter((k) => k !== lastEventK); // not the same one twice in a row, if there's a choice
+  const kinds = process.env.EVENT_ONLY ? [process.env.EVENT_ONLY] : fresh.length ? fresh : ok;
+  if (!kinds.length) { scheduleEvent(); return; } // every event switched off
   const k = kinds[(Math.random() * kinds.length) | 0];
   event = { k, until: now() + EVENTS[k].dur * 1000, acc: 0 };
   lastEventK = k;

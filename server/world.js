@@ -45,6 +45,7 @@ function applySettings(msg) {
   const timeChanged = next.time !== cfg.time, filterChanged = next.filter !== cfg.filter;
   cfg = next;
   wOff = S.weaponsOff(cfg);
+  if (event && String(cfg.evoff || '').split(',').includes(event.k)) endEvent(); // switched off while running
   for (const p of players.values()) if (wOff[p.weapon]) { p.laserOn = false; p.flameOn = false; p.defOn = false; }
   if (timeChanged) {
     roundEndAt = cfg.time ? roundStart + cfg.time * 60000 : 0;
