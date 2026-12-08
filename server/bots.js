@@ -277,6 +277,7 @@ module.exports = function createBots(api) {
       ai.goal = null;
       ai.gem = null;
       ai.flagGoal = false;
+      ai.far = false;
       // Harvester: dig for crystals unless an enemy is close and in sight
       if (api.mode() === 'harvest') {
         const fight = best && Math.hypot(best.x - b.x, best.y - b.y) < 200 && !T.raycast(b.x, b.y, best.x, best.y, R + 2, R + 2);
@@ -336,7 +337,7 @@ module.exports = function createBots(api) {
           if (g && Math.abs(g.x - b.x) > 450) {
             const wx = clampX(b.x + Math.sign(g.x - b.x) * 360), sy = floorNear(T, wx, b.y);
             ai.goal = { x: wx, y: sy === null ? Math.min(b.y, g.y) - 40 : sy - R - 2 };
-            ai.flagGoal = false;
+            ai.flagGoal = false; ai.far = true;
           }
         }
       }
@@ -538,18 +539,26 @@ module.exports = function createBots(api) {
       up = r.len > 80;
       const goodLaunch = ai.ropeT > 0.5 && dir * b.vx > 200 && b.vy < 60;
       const arrived = goal && Math.abs(gdx) < 70 && gdy > -40;
-      if ((goodLaunch || arrived || ai.ropeT > 3.5) && !(deadlyBelow(T, b.x, b.y) && ai.ropeT < 6)) {
+      // dangling still, or without getting closer: let go
+      ai.hangT = Math.hypot(b.vx, b.vy) < 40 ? (ai.hangT || 0) + dt : 0;
+      const hanging = ai.ropeT > 1 && (ai.noProg > 1.2 || ai.hangT > 0.6);
+      if ((goodLaunch || arrived || hanging || ai.ropeT > 3.5) && !(deadlyBelow(T, b.x, b.y) && ai.ropeT < 6)) {
         Phys.resetRope(b);
         ai.ropeCd = 0.3;
       }
     } else if (r.state === 0) {
       if (b.grounded) {
         // only stand still while charging a lobbed shot (its aim was planned from here)
-        dir = ai.pending && WEAPONS[ai.pending.w].charge ? 0 : want;
+        // (on a flag trip they keep going and fire on the move)
+        dir = ai.pending && WEAPONS[ai.pending.w].charge && !ai.far && !ai.flagGoal && !ai.flagRun ? 0 : want;
         if (dir && tgt && tgt.alive && Math.random() < dt * 0.35) b.jumpQueued = 0.15; // hop now and then in a fight
         if (dir && cliffAhead(T, b, dir)) {
-          dir = 0;
-          tryRope(T, p, b, want, false);
+          // a big drop ahead: swing over it; failing that, drop down if there's safe ground below,
+          // or jump it on the jetpack (which saves us over the water); only stop if none of that works
+          if (tryRope(T, p, b, want, false)) dir = 0;
+          else if (!deadlyBelow(T, b.x + dir * (R + 8), b.y)) { /* walk off the edge */ }
+          else if ((b.jetFuel ?? 1) > 0.6 && Math.abs(gdx) > 60) { b.jumpQueued = 0.15; ai.leap = 1.2; }
+          else dir = 0;
         }
         if (dir) {
           ai.stuckT = Math.abs(b.x - ai.lastX) < 0.4 ? ai.stuckT + dt : 0;
@@ -560,7 +569,7 @@ module.exports = function createBots(api) {
           else if (ai.stuckT > 0.45 && !ai.digT && ai.stuckT < 0.5) tryRope(T, p, b, dir, false);
           if (ai.stuckT > 1.8) { tryRope(T, p, b, dir, false); ai.stuckT = 0; }
         }
-        if (want && Math.abs(gdx) > 500 && Math.random() < dt * 0.8) tryRope(T, p, b, want, false);
+        if (want && (Math.abs(gdx) > 500 || ai.far) && Math.random() < dt * (ai.far ? 1.5 : 0.8)) tryRope(T, p, b, want, false); // swing along on long trips
       } else {
         dir = want;
         if (b.vy > 100 && deadlyBelow(T, b.x, b.y + 20)) tryRope(T, p, b, want || (b.vx >= 0 ? 1 : -1), true);
@@ -612,6 +621,7 @@ module.exports = function createBots(api) {
     if (goal && !p.digOn && b.rope.state === 0 && gdy < (airGoal ? -15 : -50) && Math.abs(gdx) < (airGoal ? 420 : 250) && (ai.jetting ? fuel > 0.05 : fuel > (airGoal ? 0.35 : 0.5))) jet = true;
     if (!jet && b.vy > 80 && b.rope.state !== 2 && fuel > 0.05 && deadlyBelow(T, b.x, b.y + 20)) jet = true;
     if (escaping && ai.escapeT > 0.6 && fuel > 0.3 && b.rope.state === 0) jet = true;
+    if (ai.leap > 0) { ai.leap -= dt; if (!b.grounded && fuel > 0.05 && b.rope.state === 0) jet = true; } // jumping a gap
     ai.jetting = jet;
     p.jet = jet;
     const input = { dir, up, down: false, jet, haste: p.pw === 'ha' };
