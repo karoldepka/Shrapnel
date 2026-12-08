@@ -217,16 +217,23 @@ module.exports = function createBots(api) {
   // Somewhere high to stand: the highest of a few random spots (the top of the land there, under any roof),
   // within reach of a long walk. Bots drift up to hills, ledges and islands when there is nothing to do,
   // where they see more and are closer to crystals falling from the sky.
+  // Half the time that includes the very top: the roof, or the land over a cave ceiling (they dig up to it).
   function highGround(T, b) {
     let best = null;
+    const top = Math.random() < 0.5;
     for (let i = 0; i < 6; i++) {
       const x = clampX(b.x + rand(-900, 900));
-      let y = T.surfaceBelow(x, T.underRoof(x, 4));
+      let y = T.surfaceBelow(x, top ? 30 : T.underRoof(x, 4));
       if (y === null) continue;
       y -= R + 2;
       if (!best || y < best.y) best = { x, y };
     }
     return best;
+  }
+  // rock right over the head (a ceiling within ~70 px)?
+  function ceilingAbove(T, b) {
+    for (let yy = b.y - R - 3; yy > b.y - R - 70; yy -= 4) if (T.solid(b.x, yy)) return true;
+    return false;
   }
   function cliffAhead(T, b, dir) {
     const x = b.x + dir * (R + 6);
@@ -376,7 +383,14 @@ module.exports = function createBots(api) {
         else {
           // in range: keep strafing around instead of standing still
           if (!ai.strafe || ai.strafeT <= 0 || Math.abs(ai.strafe.x - b.x) < 25) {
-            ai.strafe = { x: clampX(b.x + (Math.random() < 0.5 ? -1 : 1) * rand(90, 240)), y: b.y };
+            // of a few spots either side, the highest footing (within a jump or a short climb): bots like to be up
+            let sb = null;
+            for (let k = 0; k < 4; k++) {
+              const sx = clampX(b.x + (Math.random() < 0.5 ? -1 : 1) * rand(90, 240)), fy = floorNear(T, sx, b.y - 70);
+              const sy = fy === null || fy < b.y - 170 ? b.y : fy - R - 2;
+              if (!sb || sy < sb.y) sb = { x: sx, y: sy };
+            }
+            ai.strafe = sb;
             ai.strafeT = rand(1.5, 3);
           }
           ai.goal = ai.strafe;
@@ -527,6 +541,18 @@ module.exports = function createBots(api) {
     }
     // a crystal in the open air above: fly or swing up to it (digging at thin air does nothing)
     const airGoal = !!goal && gdy < -15 && Math.abs(gdx) < 420 && !T.raycast(b.x, b.y, goal.x, goal.y, R + 2, 0);
+    // going up, with rock overhead: tunnel up through the ceiling (toward the goal, at most ~40° off
+    // straight up) rather than walk around under it. Not into steel, and not if this build can't dig
+    const upward = goal && gdy < -60;
+    if (!ai.digT) {
+      let up = null;
+      if (upward && r.state === 0 && !ai.pending && !p.digOn && (b.grounded || ai.digUp) && (p.mods ? p.mods.dig > 0 : true) && ceilingAbove(T, b)) {
+        const ux = Math.max(-0.65, Math.min(0.65, gdx / -gdy));
+        if (!hardOnLine(T, b.x, b.y - R, b.x + ux * 90, b.y - 90, 30)) up = { x: ux };
+      }
+      ai.digUp = up; // (keeps going up the shaft while there's still rock above; else done)
+      if (up) { ai.digT = 1.2; ai.digToGoal = false; ai.noProg = 0; }
+    }
     if ((vertical || ai.noProg > 2) && r.state === 0 && !ai.digT && !ai.pending && !p.digOn && !(hopReach && (ai.jumps || 0) < 2)) {
       if (gdy < -60 && b.grounded && tryRope(T, p, b, gdx >= 0 ? 1 : -1, false)) ai.noProg = 0;
       else if (airGoal && (b.jetFuel ?? 1) > 0.2) ai.noProg = 0; // the jetpack below takes it up
@@ -583,13 +609,14 @@ module.exports = function createBots(api) {
     if (ai.digT > 0) {
       ai.digT = Math.max(0, ai.digT - dt);
       // hit steel while digging: stop and get round it another way
-      const da = ai.digToGoal && goal ? Math.atan2(goal.y - b.y, goal.x - b.x) : ai.digDir > 0 ? -0.2 : Math.PI + 0.2;
+      const da = ai.digUp ? Math.atan2(-1, ai.digUp.x) : ai.digToGoal && goal ? Math.atan2(goal.y - b.y, goal.x - b.x) : ai.digDir > 0 ? -0.2 : Math.PI + 0.2;
       if (T.matAt(b.x + Math.cos(da) * (R + 6), b.y + Math.sin(da) * (R + 6)) >= 1) { ai.digT = 0; b.jumpQueued = 0.15; }
     }
     if (ai.digT > 0) {
       if (!ai.pending) {
         p.digOn = true;
-        if (ai.digToGoal && goal) { // straight at the goal; digging carries the bot
+        if (ai.digUp) { p.aim = Math.atan2(-1, ai.digUp.x); dir = 0; } // up through the ceiling
+        else if (ai.digToGoal && goal) { // straight at the goal; digging carries the bot
           p.aim = Math.atan2(goal.y - b.y, goal.x - b.x);
           dir = 0;
         } else {

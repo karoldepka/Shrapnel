@@ -15,7 +15,7 @@ function displayName(raw) {
 
 // same = rebuild the current map (same seed and style) from scratch, e.g. to restart the match
 function newMap(same) {
-  if (!same) seed = (Math.random() * 0xffffffff) >>> 0;
+  if (!same) seed = process.env.MAP_SEED ? Number(process.env.MAP_SEED) >>> 0 : (Math.random() * 0xffffffff) >>> 0; // (MAP_SEED: a fixed map, for testing)
   const forced = S.STYLES.findIndex((st) => st.key === process.env.MAP_STYLE);
   if (same) { /* keep the style */ }
   else if (cfg.style >= 0) style = cfg.style;
