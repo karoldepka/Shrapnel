@@ -73,25 +73,38 @@ function tuneEditor(d) {
     for (const g of groups.values()) { const c = g.fields.filter(changed).length; g.sum.textContent = g.name + (c ? ` (${c} changed)` : ''); }
     count.textContent = n ? `${n} changed` : 'all default';
   }
-  search.oninput = () => {
-    const q = search.value.trim().toLowerCase();
+  // returns how many fields match (the settings search box at the top of the form calls it too)
+  function filter(q) {
+    const words = q.split(/\s+/).filter(Boolean);
+    let n = 0;
     for (const g of groups.values()) {
       let any = false;
-      for (const f of g.fields) { const hit = !q || (f.t.label + ' ' + f.t.key + ' ' + g.name).toLowerCase().includes(q); f.row.style.display = hit ? '' : 'none'; any = any || hit; }
+      for (const f of g.fields) { const txt = (f.t.label + ' ' + f.t.key + ' ' + g.name).toLowerCase(), hit = words.every((w) => txt.includes(w)); f.row.style.display = hit ? '' : 'none'; any = any || hit; if (hit) n++; }
       g.det.style.display = any ? '' : 'none';
-      if (q) g.det.open = any;
+      g.det.open = words.length > 0 && any;
     }
-  };
+    return n;
+  }
+  search.oninput = () => filter(search.value.trim().toLowerCase());
   reset.onclick = () => { for (const f of fields) f.inp.value = ''; mark(); };
   return {
     get: () => Object.fromEntries(fields.filter(changed).map((f) => [f.t.key, Number(f.inp.value)])),
     set: (v) => { v = v || {}; for (const f of fields) f.inp.value = v[f.t.key] !== undefined ? String(v[f.t.key]) : ''; mark(); },
+    filter: (q) => { search.value = q; return filter(q); },
   };
 }
 function buildCfgForm(el, values) {
   el.innerHTML = '';
   const inputs = {};
   let sync = () => {};
+  // search box: filters every setting by its name, its choices, the items of on/off lists and the tuning numbers
+  const find = document.createElement('div'); find.className = 'cfgfind';
+  const q = document.createElement('input'); q.type = 'search'; q.placeholder = 'Search settings, e.g. gravity, bots, napalm, shotgun bounce';
+  const none = document.createElement('span'); none.className = 'cfgnone'; none.textContent = 'nothing matches';
+  find.append(q, none); el.appendChild(find);
+  q.oninput = () => sync();
+  q.onkeydown = (e) => { if (e.key === 'Escape' && q.value) { q.value = ''; sync(); e.stopPropagation(); e.preventDefault(); } };
+  const rows = [];
   let lastGrp = 'Match';
   for (const st of SETTINGS) {
     const grp = st.grp || (st.map && st.key !== 'mode' ? 'Map' : 'Match');
@@ -102,7 +115,9 @@ function buildCfgForm(el, values) {
     const d = document.createElement('div');
     if (st.only) d.dataset.only = st.only;
     const l = document.createElement('label'); l.textContent = st.label; d.appendChild(l);
-    if (st.tune) { d.className = 'wlist'; d.removeChild(l); inputs[st.key] = tuneEditor(d); el.appendChild(d); continue; }
+    const row = { d, grp, text: (st.label + ' ' + st.key + ' ' + grp).toLowerCase(), items: null, tune: null };
+    rows.push(row);
+    if (st.tune) { d.className = 'wlist'; d.removeChild(l); inputs[st.key] = row.tune = tuneEditor(d); el.appendChild(d); continue; }
     if (st.list) { // on/off switches (weapons, events): a checkbox each, ticked = allowed
       d.className = 'wlist';
       const box = document.createElement('div'); box.className = 'wchecks';
@@ -112,6 +127,7 @@ function buildCfgForm(el, values) {
         lab.appendChild(cb); lab.appendChild(document.createTextNode(name)); box.appendChild(lab);
         return cb;
       });
+      row.items = st.list.map(([k, name], i) => ({ el: cbs[i].parentNode, text: (k + ' ' + name).toLowerCase() }));
       d.appendChild(box); el.appendChild(d);
       inputs[st.key] = {
         get: () => st.list.filter((_, i) => !cbs[i].checked).map(([k]) => k).join(','),
@@ -124,8 +140,26 @@ function buildCfgForm(el, values) {
     const ch = st.num ? st.ch.map(([v, t]) => [v, t.includes(show(v)) || t.startsWith('Auto') ? t : `${t} (${show(v)})`]) : st.ch;
     const ci = choiceInput(ch, { num: st.num, onchange: st.key === 'mode' ? () => sync() : null, fmt: st.key === 'loss' ? lossFmt : null, parse: st.key === 'loss' ? lossParse : null, hint: st.key === 'loss' ? 'e.g. 5 or 25%' : null });
     d.appendChild(ci.el); el.appendChild(d); inputs[st.key] = ci;
+    row.text += ' ' + ch.map(([, t]) => t).join(' ').toLowerCase();
   }
-  sync = () => { for (const d of el.children) if (!d.classList.contains('cfghead')) d.style.display = d.dataset.only && d.dataset.only !== inputs.mode.get() ? 'none' : ''; };
+  // a row shows if it belongs to the chosen mode and matches every word of the search; an on/off list or
+  // the tuning shows only the matching items when its own name doesn't match; empty sections hide their heading
+  sync = () => {
+    const words = q.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const all = (t) => words.every((w) => t.includes(w));
+    const seen = new Set();
+    for (const r of rows) {
+      let show = !(r.d.dataset.only && r.d.dataset.only !== inputs.mode.get());
+      const own = all(r.text);
+      if (r.items) { let any = false; for (const it of r.items) { const hit = own || all(it.text); it.el.style.display = hit ? '' : 'none'; any = any || hit; } show = show && any; }
+      else if (r.tune) show = show && r.tune.filter(own ? '' : q.value.trim().toLowerCase()) > 0;
+      else show = show && own;
+      r.d.style.display = show ? '' : 'none';
+      if (show) seen.add(r.grp);
+    }
+    for (const h of el.querySelectorAll('.cfghead')) h.style.display = seen.has(h.textContent) ? '' : 'none';
+    none.style.display = words.length && !seen.size ? '' : 'none';
+  };
   const set = (v) => { v = cleanSettings(v); for (const k in inputs) inputs[k].set(v[k]); sync(); };
   set(values);
   return { get: () => cleanSettings(Object.fromEntries(Object.entries(inputs).map(([k, s]) => [k, s.get()]))), set };

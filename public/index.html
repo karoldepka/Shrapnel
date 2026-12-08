@@ -18,8 +18,8 @@
     h1 { margin: 0 0 4px; font-size: 44px; letter-spacing: 6px; font-weight: 900; color: #ffb347; text-shadow: 0 3px 0 #7a3b12, 0 0 24px rgba(255, 140, 50, 0.35); }
     .sub { margin: 0 0 22px; color: #a99fc0; font-size: 14px; }
     label { display: block; font-size: 12px; text-transform: uppercase; letter-spacing: 1.5px; color: #a99fc0; margin: 14px 0 6px; }
-    input[type=text] { width: 100%; padding: 10px 12px; font-size: 16px; border-radius: 8px; border: 1px solid #3c3658; background: #0f0e1f; color: #fff; outline: none; }
-    input[type=text]:focus { border-color: #ffb347; }
+    input[type=text], input[type=search] { width: 100%; padding: 10px 12px; font-size: 16px; border-radius: 8px; border: 1px solid #3c3658; background: #0f0e1f; color: #fff; outline: none; }
+    input[type=text]:focus, input[type=search]:focus { border-color: #ffb347; }
     .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
     .row3 { grid-template-columns: 1fr 1fr 1fr; }
     select { width: 100%; padding: 9px 10px; font-size: 15px; border-radius: 8px; border: 1px solid #3c3658; background: #0f0e1f; color: #fff; outline: none; }
@@ -53,6 +53,10 @@
     .cfg { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 0 10px; }
     .cfg label { margin: 10px 0 4px; font-size: 10px; letter-spacing: 1px; }
     .cfg select { padding: 6px 7px; font-size: 13px; }
+    .cfgfind { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; }
+    .cfgfind { position: sticky; top: 0; z-index: 2; background: #17152b; padding: 6px 0; }
+    .cfgfind input { flex: 1; padding: 7px 10px; font-size: 14px; }
+    .cfgnone { color: #9a93b8; font-size: 12px; display: none; }
     .cfghead { grid-column: 1 / -1; margin: 14px 0 0; padding-bottom: 3px; border-bottom: 1px solid #3c3658; font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: #ffb347; }
     .cfg .wlist { grid-column: 1 / -1; }
     .wchecks { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 2px 10px; }
