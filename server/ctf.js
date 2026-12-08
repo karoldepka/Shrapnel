@@ -7,7 +7,7 @@ function teamCounts() {
   return n;
 }
 function joinTeam(p) {
-  if (mode !== 'ctf') { p.team = -1; p.color = p.baseColor || p.color; return; }
+  if (!S.isTeamMode(mode)) { p.team = -1; p.color = p.baseColor || p.color; return; }
   p.team = -1;
   const n = teamCounts();
   p.team = n[0] < n[1] ? 0 : n[1] < n[0] ? 1 : Math.random() < 0.5 ? 0 : 1;
@@ -17,7 +17,7 @@ function joinTeam(p) {
 function assignTeams() {
   const list = [...players.values()].filter((p) => p.joined).sort((a, b) => (a.bot - b.bot) || (a.id - b.id));
   list.forEach((p, i) => {
-    if (mode !== 'ctf') { p.team = -1; p.color = p.baseColor || p.color; return; }
+    if (!S.isTeamMode(mode)) { p.team = -1; p.color = p.baseColor || p.color; return; }
     p.team = i % 2;
     p.color = TEAM_COLORS[p.team];
   });

@@ -116,7 +116,7 @@ function updateProjectiles(dt) {
     if (pr.type === 'mine' && pr.stuck && pr.age > WEAPONS[MINE].arm) {
       pr.flag = 2; // armed
       for (const q of players.values()) {
-        if (!q.alive || q.id === pr.owner || (mode === 'ctf' && !cfg.ff && players.get(pr.owner)?.team === q.team)) continue;
+        if (!q.alive || q.id === pr.owner || (S.isTeamMode(mode) && !cfg.ff && players.get(pr.owner)?.team === q.team)) continue;
         if (Math.hypot(q.x - pr.x, q.y - pr.y) < WEAPONS[MINE].trigger) { broadcast({ t: 'fx', k: 'beep', x: pr.x, y: pr.y }); detonate(pr); break; }
       }
       if (pr.dead) continue;
@@ -172,7 +172,7 @@ function updateProjectiles(dt) {
           pr.x = nx; pr.y = ny;
           if (pr.type === 'spike') {
             pr.dead = true;
-            const dmg = now() - victim.spawnedAt < 1500 || (mode === 'ctf' && !cfg.ff && players.get(pr.owner)?.team === victim.team && victim.id !== pr.owner) ? 0 : pr.damage;
+            const dmg = now() - victim.spawnedAt < 1500 || (S.isTeamMode(mode) && !cfg.ff && players.get(pr.owner)?.team === victim.team && victim.id !== pr.owner) ? 0 : pr.damage;
             broadcast({ t: 'boom', x: Math.round(nx), y: Math.round(ny), r: 0, k: 4, h: dmg > 0 ? [[victim.id, dmg]] : [] });
             impact(victim, 0, -90, dmg, pr.owner, 'caltrops');
           } else detonate(pr, victim);

@@ -136,6 +136,24 @@ function fx(m) {
       for (let i = 0; i < 12; i++) { const a = Math.random() * TAU; particles.push({ type: 'spark', x: m.x, y: m.y, vx: Math.cos(a) * 80, vy: Math.sin(a) * 80, life: 0.45, max: 0.45, size: 2, grav: 0, color: '#bcd8ff' }); }
       break;
     case 'flag': flagFx(m); break;
+    case 'hill': // King of the Hill: the hill appeared somewhere (new)
+      feed.push({ parts: [['♛ The hill moved', '#ffd34a']], t: 4 });
+      sfx.flag('return');
+      for (let i = 0; i < 24; i++) { const a = (i / 24) * TAU; particles.push({ type: 'spark', x: m.x + Math.cos(a) * 110, y: m.y + Math.sin(a) * 110, vx: -Math.cos(a) * 60, vy: -Math.sin(a) * 60, life: 0.9, max: 0.9, size: 2.5, grav: 0, color: '#ffd34a' }); }
+      break;
+    case 'dom': { // Domination: a point captured (e 'cap') or lost to neutral (e 'lost')
+      const col = TEAM_COLORS[m.team], ours = m.team === me.team;
+      if (m.e === 'cap') {
+        feed.push({ parts: [[TEAM_NAMES[m.team], col], [' took point ', '#9a92b0'], [m.p, col]], t: 5 });
+        sfx.flag(ours ? 'cap' : 'lose');
+        if (!announce || announce.t <= 0.3) showAnnounce(ours ? `POINT ${m.p} CAPTURED` : `POINT ${m.p} LOST`, col, 1.6);
+        for (let i = 0; i < 30; i++) { const a = Math.random() * TAU, sp = rand(60, 220); particles.push({ type: 'spark', x: m.x, y: m.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 0.8, max: 0.8, size: 2.5, grav: 60, color: col }); }
+      } else {
+        feed.push({ parts: [[TEAM_NAMES[m.team], col], [' lost point ', '#9a92b0'], [m.p, col]], t: 5 });
+        if (ours) sfx.flag('alarm');
+      }
+      break;
+    }
     case 'mg': {
       sfx.mg(m.x, m.y);
       for (let i = 0; i < 3; i++) {

@@ -7,11 +7,11 @@ function hurt(p, amount, attackerId, weapon) {
   // short spawn protection
   if (now() - p.spawnedAt < 1500) return 0;
   const att = attackerId ? players.get(attackerId) : null;
-  if (mode === 'ctf' && !cfg.ff && att && att !== p && att.team === p.team) return 0;
+  if (S.isTeamMode(mode) && !cfg.ff && att && att !== p && att.team === p.team) return 0;
   if (att && att !== p && att.pw === 'od') amount *= 2; // Overdrive
   if (event && event.k === 'frenzy') amount *= 1.5;
   if (bubbleOn(p)) amount *= 1 - WEAPONS[BUBBLE].absorb;
-  if (mode === 'harvest' && cfg.shield && p.gems > 0) amount *= 1 - Math.min(0.6, (p.gems * cfg.shield) / 100);
+  if (S.hasGems(mode) && cfg.shield && p.gems > 0) amount *= 1 - Math.min(0.6, (p.gems * cfg.shield) / 100);
   if (p.armor > 0) { const soak = Math.min(p.armor, amount * 0.6); p.armor -= soak; amount -= soak; }
   p.hp -= amount;
   p.lastHurtAt = now();
@@ -28,7 +28,7 @@ function killPlayer(p, killerId, weapon) {
   p.deaths++;
   p.respawnAt = now() + C.RESPAWN_MS;
   p.armor = 0;
-  if (mode === 'harvest' && p.gems > 0 && cfg.loss) {
+  if (S.hasGems(mode) && p.gems > 0 && cfg.loss) {
     // spilled on the ground for anyone to grab: a share (loss > 0, in %) or a fixed number (loss < 0)
     const drop = cfg.loss > 0 ? Math.ceil((p.gems * cfg.loss) / 100) : Math.min(p.gems, -cfg.loss);
     p.gems -= drop;
@@ -39,7 +39,7 @@ function killPlayer(p, killerId, weapon) {
   const killer = killerId && killerId !== p.id ? players.get(killerId) : null;
   let multi = 0, streak = 0, fb = 0, rv = 0, ks = 0;
   const king = crownHolder();
-  if (killer && !(mode === 'ctf' && killer.team === p.team)) {
+  if (killer && !(S.isTeamMode(mode) && killer.team === p.team)) {
     if (!firstBlood) { firstBlood = true; fb = 1; }
     if (killer.lastKilledBy === p.id) { rv = 1; killer.lastKilledBy = 0; } // payback
     if (king === p) ks = 1; // took down the leader
@@ -90,7 +90,7 @@ function explode(x, y, radius, damage, ownerId, weapon, kind) {
     const shielded = dist > C.PLAYER_R + 4 && (bubbleOn(p) || deflects(p, x, y)); // a blast right on you gets through
     if (shielded && !bubbleOn(p)) dmg = Math.round(dmg * 0.2);
     if (now() - p.spawnedAt < 1500) dmg = 0; // spawn protection
-    if (mode === 'ctf' && !cfg.ff && owner && owner !== p && owner.team === p.team) dmg = 0;
+    if (S.isTeamMode(mode) && !cfg.ff && owner && owner !== p && owner.team === p.team) dmg = 0;
     const nx = dist > 0.5 ? dx / dist : 0, ny = dist > 0.5 ? dy / dist : -1;
     const kb = (120 + radius * 9) * f * (shielded ? 0.35 : 1);
     hits.push({ p, dmg, vx: nx * kb, vy: ny * kb - 80 * f });

@@ -77,7 +77,7 @@ const EMPTY_GRACE = 45000;
 let emptySince = 0; // when the last human left (the game is kept for EMPTY_GRACE ms)
 let windBase = 0, wind = 0; // px/s² sideways push on thrown and launched things
 
-const mapOpts = () => ({ mirror: cfg.mode === 'ctf' ? 1 : 0, cover: cfg.cover, land: cfg.land, hard: cfg.hard, water: cfg.water, roof: cfg.roof, movers: cfg.movers, rocks: cfg.rocks, pads: cfg.pads, portals: cfg.portals, mw: cfg.mapw, mh: cfg.maph });
+const mapOpts = () => ({ mirror: S.isTeamMode(cfg.mode) ? 1 : 0, cover: cfg.cover, land: cfg.land, hard: cfg.hard, water: cfg.water, roof: cfg.roof, movers: cfg.movers, rocks: cfg.rocks, pads: cfg.pads, portals: cfg.portals, mw: cfg.mapw, mh: cfg.maph });
 function settingsInfo() {
   return { cfg, mode, target: cfg.target, timeLimit: cfg.time, loss: cfg.loss, endsIn: roundEndAt ? Math.max(0, roundEndAt - now()) : 0, opts: mapOpts() };
 }
@@ -113,7 +113,7 @@ function finishRound(winner, reason) {
   console.log(`[round] ${winner ? winner.name : 'nobody'} wins (${reason})`);
 }
 function leader() {
-  if (mode === 'ctf') {
+  if (S.isTeamMode(mode)) {
     if (teamScore[0] === teamScore[1]) return null;
     const t = teamScore[0] > teamScore[1] ? 0 : 1;
     return { isTeam: true, team: t, name: TEAM_NAMES[t] + ' team' };
@@ -121,10 +121,10 @@ function leader() {
   let best = null;
   for (const p of players.values()) {
     if (!p.joined) continue;
-    const score = mode === 'harvest' ? p.gems * 1000 + p.kills : p.kills * 1000 - p.deaths;
+    const score = mode === 'harvest' ? p.gems * 1000 + p.kills : mode === 'koth' ? (p.hill || 0) * 1000 + p.kills : p.kills * 1000 - p.deaths;
     if (!best || score > best.score) best = { p, score };
   }
-  if (!best || (mode === 'harvest' ? best.p.gems : best.p.kills) <= 0) return null;
+  if (!best || (mode === 'harvest' ? best.p.gems : mode === 'koth' ? best.p.hill || 0 : best.p.kills) <= 0) return null;
   return best.p;
 }
 
@@ -141,11 +141,11 @@ function warnNearWin(p, left) {
 
 // The player wearing the crown: alone in the lead (kills in Deathmatch, crystals in Harvester).
 function crownHolder() {
-  if (mode === 'ctf') return null;
+  if (S.isTeamMode(mode)) return null;
   let best = null, bs = 0, tie = false;
   for (const p of players.values()) {
     if (!p.joined) continue;
-    const s = mode === 'harvest' ? p.gems : p.kills;
+    const s = mode === 'harvest' ? p.gems : mode === 'koth' ? Math.floor(p.hill || 0) : p.kills;
     if (s > bs) { bs = s; best = p; tie = false; } else if (s === bs && s > 0) tie = true;
   }
   return tie ? null : best;

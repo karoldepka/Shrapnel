@@ -263,22 +263,25 @@
     ['Utility', ['teleport', 'mudball']],
   ];
   const SETTINGS = [
-    { key: 'mode', label: 'Mode', def: 'dm', map: true, ch: [['dm', 'Deathmatch'], ['harvest', 'Harvester (crystals)'], ['ctf', 'Capture the flag (teams)']] },
+    { key: 'mode', label: 'Mode', def: 'dm', map: true, ch: [['dm', 'Deathmatch'], ['harvest', 'Harvester (crystals)'], ['thv', 'Team Harvester (teams)'], ['ctf', 'Capture the flag (teams)'], ['koth', 'King of the Hill'], ['dom', 'Domination (teams)']] },
+    { key: 'hold', label: 'Seconds on the hill to win', def: 90, only: 'koth', num: [5, 36000], int: true, unit: ' s', ch: [[30, '30 s'], [60, '1 min'], [90, '1.5 min'], [120, '2 min'], [180, '3 min']] },
+    { key: 'hillmove', label: 'Hill moves every', def: 45, only: 'koth', num: [0, 3600], int: true, unit: ' s', ch: [[0, 'Never'], [30, '30 s'], [45, '45 s'], [60, '1 min'], [120, '2 min']] },
+    { key: 'domwin', label: 'Points to win', def: 300, only: 'dom', num: [10, 1000000], int: true, ch: [[150, '150'], [300, '300'], [500, '500'], [1000, '1000']] },
     { key: 'time', label: 'Time limit (min)', def: 0, num: [0, 600], unit: ' min', ch: [[0, 'No limit'], [2, '2 min'], [3, '3 min'], [5, '5 min'], [10, '10 min'], [15, '15 min'], [20, '20 min'], [30, '30 min']] },
-    { key: 'target', label: 'Crystals to win', def: 30, only: 'harvest', num: [1, 100000], int: true, ch: [[10, '10'], [20, '20'], [30, '30'], [50, '50'], [75, '75'], [100, '100']] },
+    { key: 'target', label: 'Crystals to win', def: 30, only: 'harvest,thv', num: [1, 100000], int: true, ch: [[10, '10'], [20, '20'], [30, '30'], [50, '50'], [75, '75'], [100, '100']] },
     { key: 'caps', label: 'Captures to win', def: 3, only: 'ctf', num: [1, 1000], int: true, ch: [[1, '1'], [2, '2'], [3, '3'], [5, '5'], [10, '10']] },
-    { key: 'loss', label: 'Crystals lost on death', def: 50, only: 'harvest', num: [-100000, 100], int: true, ch: [[0, 'None'], [-1, '1 crystal'], [-3, '3 crystals'], [-5, '5 crystals'], [-10, '10 crystals'], [25, '25%'], [50, '50%'], [100, 'All']] },
-    { key: 'gems', label: 'Crystals on the map', def: 45, only: 'harvest', num: [0, 400], int: true, ch: [[15, 'Sparse'], [30, 'Low'], [45, 'Normal'], [70, 'High'], [110, 'Loaded']] },
-    { key: 'respawn', label: 'Crystal respawn (s)', def: 1.5, only: 'harvest', num: [0, 3600], unit: ' s', ch: [[0, 'Never'], [5, 'Slow'], [1.5, 'Normal'], [0.6, 'Fast'], [0.2, 'Very fast']] },
-    { key: 'rain', label: 'Crystals from the sky (%)', def: 40, only: 'harvest', num: [0, 100], unit: '%', ch: [[0, 'None'], [40, 'Some'], [100, 'All']] },
-    { key: 'shield', label: 'Shield % per crystal', def: 0, only: 'harvest', num: [0, 100], unit: '%', ch: [[0, 'Off'], [1, '1% per crystal'], [2, '2% per crystal'], [3, '3% per crystal']] },
-    { key: 'ff', label: 'Friendly fire', def: 0, only: 'ctf', ch: [[0, 'Off'], [1, 'On']] },
+    { key: 'loss', label: 'Crystals lost on death', def: 50, only: 'harvest,thv', num: [-100000, 100], int: true, ch: [[0, 'None'], [-1, '1 crystal'], [-3, '3 crystals'], [-5, '5 crystals'], [-10, '10 crystals'], [25, '25%'], [50, '50%'], [100, 'All']] },
+    { key: 'gems', label: 'Crystals on the map', def: 45, only: 'harvest,thv', num: [0, 400], int: true, ch: [[15, 'Sparse'], [30, 'Low'], [45, 'Normal'], [70, 'High'], [110, 'Loaded']] },
+    { key: 'respawn', label: 'Crystal respawn (s)', def: 1.5, only: 'harvest,thv', num: [0, 3600], unit: ' s', ch: [[0, 'Never'], [5, 'Slow'], [1.5, 'Normal'], [0.6, 'Fast'], [0.2, 'Very fast']] },
+    { key: 'rain', label: 'Crystals from the sky (%)', def: 40, only: 'harvest,thv', num: [0, 100], unit: '%', ch: [[0, 'None'], [40, 'Some'], [100, 'All']] },
+    { key: 'shield', label: 'Shield % per crystal', def: 0, only: 'harvest,thv', num: [0, 100], unit: '%', ch: [[0, 'Off'], [1, '1% per crystal'], [2, '2% per crystal'], [3, '3% per crystal']] },
+    { key: 'ff', label: 'Friendly fire', def: 0, only: 'ctf,thv,dom', ch: [[0, 'Off'], [1, 'On']] },
     // characters: everyone picks their own build, or the match forces one on everybody (bots too): the
     // balanced default, or the build of the player who set it (sent along as `fbuild`)
     { key: 'force', label: 'Characters', def: 0, ch: [[0, 'Everyone builds their own'], [1, 'Everyone balanced'], [2, 'Everyone gets my character']] },
     { key: 'fbuild', label: 'Forced character', def: null, build: true, hidden: true, ch: [] },
     { key: 'regen', label: 'Health regen (HP/s)', def: 0, num: [0, 100], unit: ' HP/s', ch: [[0, 'Off'], [1, 'Slow'], [3, 'Normal'], [8, 'Fast']] },
-    { key: 'magnet', label: 'Crystal magnet range', def: 0, only: 'harvest', num: [0, 800], int: true, unit: ' px', ch: [[0, 'Off'], [60, 'Short'], [130, 'Normal'], [220, 'Long']] },
+    { key: 'magnet', label: 'Crystal magnet range', def: 0, only: 'harvest,thv', num: [0, 800], int: true, unit: ' px', ch: [[0, 'Off'], [60, 'Short'], [130, 'Normal'], [220, 'Long']] },
     { key: 'powerups', label: 'Power-ups', def: 2, num: [0, 20], int: true, ch: [[0, 'Off'], [1, 'Rare'], [2, 'Some'], [4, 'Lots']] },
     { key: 'events', label: 'Random events', def: 1, num: [0, 4], ch: [[0, 'Off'], [1, 'Sometimes'], [2, 'Often']] },
     // comma-separated event keys that never happen (a checkbox each, ticked = allowed)
@@ -1613,7 +1616,13 @@
     return { speed: m('speed'), jet: m('jet'), rope: m('rope'), dig: m('dig'), maxHp: Math.max(1, Math.round(C.MAX_HP * m('hp'))), start: m('start'), regen: 0.2 * b.regen };
   }
 
-  const Shared = { C, WEAPONS, STYLES, SETTINGS, cleanSettings, weaponsOff, TUNABLES, applyTuning, cleanTune, Terrain, Phys, hash2, fbm, valueNoise, mulberry32,
+  // game modes: which have teams, which have crystals
+  const TEAM_MODES = ['thv', 'ctf', 'dom'];
+  const isTeamMode = (m) => TEAM_MODES.includes(m);
+  const hasGems = (m) => m === 'harvest' || m === 'thv';
+  const MODE_NAMES = { dm: 'Deathmatch', harvest: 'Harvester', thv: 'Team Harvester', ctf: 'Capture the flag', koth: 'King of the Hill', dom: 'Domination' };
+
+  const Shared = { C, WEAPONS, isTeamMode, hasGems, MODE_NAMES, STYLES, SETTINGS, cleanSettings, weaponsOff, TUNABLES, applyTuning, cleanTune, Terrain, Phys, hash2, fbm, valueNoise, mulberry32,
     BUILD_STATS, STAT_DEF, weaponCost, buildPool, defaultBuild, buildCost, cleanBuild, buildOff, buildMods, WEAPON_GROUPS };
   if (typeof module !== 'undefined' && module.exports) module.exports = Shared;
   else root.Shared = Shared;

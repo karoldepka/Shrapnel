@@ -83,7 +83,7 @@ function updateFires(dt) {
   }
   for (const [v, f] of inFire) { // the hottest fire you stand in counts
     const owner = f.owner;
-    if (owner !== v.id) { const o = players.get(owner); if (o && mode === 'ctf' && !cfg.ff && o.team === v.team) continue; }
+    if (owner !== v.id) { const o = players.get(owner); if (o && S.isTeamMode(mode) && !cfg.ff && o.team === v.team) continue; }
     v.flameDmg = (v.flameDmg || 0) + (f.dps ?? w.fireDps) * dt;
     v.flameBy = owner; v.flameW = f.wk || 'molotov';
     v.burnT = Math.max(v.burnT || 0, f.burn ?? w.burn); v.burnBy = owner;

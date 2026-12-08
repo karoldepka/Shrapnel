@@ -12,7 +12,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const FILES = ['setup', 'world', 'names', 'ctf', 'pickups', 'barrels', 'events', 'sentries', 'rollers', 'gems', 'spawn', 'damage', 'weapons', 'gadgets', 'shields', 'laser', 'fire', 'projectiles', 'crates', 'network', 'loop'];
+const FILES = ['setup', 'world', 'names', 'ctf', 'pickups', 'barrels', 'events', 'sentries', 'rollers', 'gems', 'spawn', 'damage', 'weapons', 'gadgets', 'shields', 'laser', 'fire', 'projectiles', 'crates', 'modes', 'network', 'loop'];
 
 globalThis.require = require; // the scripts load node modules and public/shared.js with it (paths relative to this file)
 for (const name of FILES) {

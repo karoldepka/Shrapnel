@@ -1,6 +1,20 @@
 // Shrapnel client – HUD: health, weapon bar, scores, timers, minimap, kill feed, announcements and help.
 'use strict';
 
+// an arrow at the screen edge pointing at something off-screen (world coordinates)
+function edgeArrow(x, y, col, label) {
+  const sxp = (x - cam.x) * zoom, syp = (y - cam.y) * zoom;
+  if (sxp > 0 && sxp < W && syp > 0 && syp < H) return;
+  const ang = Math.atan2(syp - H / 2, sxp - W / 2);
+  const ex = clamp(W / 2 + Math.cos(ang) * W, 30, W - 30), ey = clamp(H / 2 + Math.sin(ang) * H, 30, H - 30);
+  ctx.save(); ctx.translate(ex, ey);
+  if (label) { ctx.fillStyle = col; ctx.font = 'bold 11px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(label, -Math.cos(ang) * 16, -Math.sin(ang) * 16 + 4); }
+  ctx.rotate(ang);
+  ctx.fillStyle = col; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-6, -9); ctx.lineTo(-2, 0); ctx.lineTo(-6, 9); ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.restore();
+}
+
 function drawHud() {
   // hurt vignette
   if (me.hurtFlash > 0) {
@@ -144,10 +158,12 @@ function drawHud() {
   }
 
   // scoreboard (top-right)
-  const harvest = gameMode === 'harvest';
-  let all = [{ name: me.name, color: me.color, k: me.kills, d: me.deaths, g: me.gems || 0, self: true, team: me.team }];
-  for (const r of remotes.values()) all.push({ name: r.name, color: r.color, k: r.kills, d: r.deaths, g: r.gems || 0, team: r.team });
-  all.sort(harvest ? (a, b) => b.g - a.g || b.k - a.k : gameMode === 'ctf' ? (a, b) => a.team - b.team || b.k - a.k : (a, b) => b.k - a.k || a.d - b.d);
+  // an extra column: crystals carried (Harvester modes) or seconds on the hill (King of the Hill)
+  const koth = gameMode === 'koth', harvest = hasGems(gameMode) || koth, teams = isTeamMode(gameMode);
+  const colOf = (g, h) => (koth ? Math.floor(h || 0) : g || 0);
+  let all = [{ name: me.name, color: me.color, k: me.kills, d: me.deaths, g: colOf(me.gems, me.hill), self: true, team: me.team }];
+  for (const r of remotes.values()) all.push({ name: r.name, color: r.color, k: r.kills, d: r.deaths, g: colOf(r.gems, r.hill), team: r.team });
+  all.sort((a, b) => (teams ? a.team - b.team : 0) || (harvest ? b.g - a.g : 0) || b.k - a.k || a.d - b.d);
   if (all.length > 12) { // lots of bots: top 11 + you
     const mine = all.findIndex((e) => e.self), more = all.length - 11;
     all = all.slice(0, 11).concat(mine >= 11 ? [all[mine]] : [all[11]]).concat([{ name: `… ${more - 1} more`, color: '#7d7495', k: '', d: '', g: '', more: true }]);
@@ -159,7 +175,7 @@ function drawHud() {
   ctx.font = 'bold 11px system-ui, sans-serif'; ctx.fillStyle = '#9a92b0'; ctx.textAlign = 'left';
   ctx.fillText('PLAYER', sx + 10, sy + 17);
   ctx.textAlign = 'right';
-  if (harvest) { ctx.fillStyle = '#7ff7ff'; ctx.fillText(`◆/${harvestTarget}`, sx + sw - 62, sy + 17); ctx.fillStyle = '#9a92b0'; }
+  if (harvest) { ctx.fillStyle = koth ? '#ffd34a' : '#7ff7ff'; ctx.fillText(koth ? `♛ s/${curCfg.hold}` : `◆/${harvestTarget}`, sx + sw - 62, sy + 17); ctx.fillStyle = '#9a92b0'; }
   ctx.fillText('K / D', sx + sw - 10, sy + 17);
   for (let i = 0; i < all.length; i++) {
     const e = all[i], y = sy + 36 + i * 18;
@@ -168,7 +184,7 @@ function drawHud() {
     ctx.fillText((e.self ? '▸ ' : '') + e.name, sx + 10, y);
     ctx.textAlign = 'right';
     if (e.more) continue;
-    if (harvest) { ctx.fillStyle = '#7ff7ff'; ctx.fillText(String(e.g), sx + sw - 62, y); }
+    if (harvest) { ctx.fillStyle = koth ? '#ffd34a' : '#7ff7ff'; ctx.fillText(String(e.g), sx + sw - 62, y); }
     ctx.fillStyle = '#eee';
     ctx.fillText(`${e.k} / ${e.d}`, sx + sw - 10, y);
   }
@@ -209,6 +225,12 @@ function drawHud() {
   ctx.fillStyle = '#8fc0ff';
   for (const a of armors.values()) ctx.fillRect(mx + a.x * k - 1.5, my + a.y * k - 1.5, 3, 3);
   for (const a of powerups.values()) { ctx.fillStyle = (POWER_INFO[a.kind] || POWER_INFO.od).col; ctx.fillRect(mx + a.x * k - 2, my + a.y * k - 2, 4, 4); }
+  for (const z of hillZone ? [hillZone] : domPts) { // the hill / control points: a ring in the holder's colour
+    const zc = z.name ? (z.owner >= 0 ? TEAM_COLORS[z.owner] : '#d8d2ea') : z.contested ? '#ff6b5a' : '#ffd34a';
+    ctx.beginPath(); ctx.arc(mx + z.x * k, my + z.y * k, Math.max(4, z.r * k), 0, TAU);
+    ctx.strokeStyle = '#000'; ctx.lineWidth = 3.5; ctx.stroke(); ctx.strokeStyle = zc; ctx.lineWidth = 2; ctx.stroke();
+    if (z.name) { ctx.fillStyle = zc; ctx.font = 'bold 8px system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.fillText(z.name, mx + z.x * k, my + z.y * k + 3); }
+  }
   for (const f of flags) {
     const p = f.carrier ? posOf(f.carrier) || f : f, fx = mx + p.x * k, fy = my + p.y * k;
     ctx.fillStyle = '#000'; ctx.fillRect(fx - 1, fy - 8, 7, 9);
@@ -232,9 +254,10 @@ function drawHud() {
     winBanner.t -= 1 / 60;
     ctx.textAlign = 'center';
     ctx.font = 'bold 38px system-ui, sans-serif';
-    const hv = winBanner.mode === 'harvest', tw = winBanner.team >= 0;
+    const hv = winBanner.mode === 'harvest', kh = winBanner.mode === 'koth', tw = winBanner.team >= 0;
     const txt = tw ? (winBanner.team === me.team ? `YOUR TEAM WINS! (${TEAM_NAMES[winBanner.team]})` : `${TEAM_NAMES[winBanner.team]} team wins!`)
-      : winBanner.none ? "Time's up: nobody scored" : winBanner.me ? (hv ? 'YOU WIN THE HARVEST!' : 'YOU WIN!') : `${winBanner.name} wins${hv ? ' the harvest' : ''}!`;
+      : winBanner.none ? "Time's up: nobody scored" : winBanner.me ? (hv ? 'YOU WIN THE HARVEST!' : kh ? 'KING OF THE HILL!' : 'YOU WIN!')
+      : `${winBanner.name} wins${hv ? ' the harvest' : kh ? ' the hill' : ''}!`;
     ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillText(txt, W / 2 + 2, H * 0.3 + 2);
     ctx.fillStyle = tw ? TEAM_COLORS[winBanner.team] : hv ? '#7ff7ff' : '#ffd24a'; ctx.fillText(txt, W / 2, H * 0.3);
     const sub = (winBanner.reason === 'time' && !winBanner.none ? "Time's up · " : '') + 'New map starting…';
@@ -245,7 +268,7 @@ function drawHud() {
   // random event: name, what it does, time left (top centre, under the timer / CTF score)
   if (curEvent) {
     const E = EVENT_INFO[curEvent.k], left = Math.max(0, curEvent.until - time);
-    const y0 = (roundEndAt ? 48 : 10) + (gameMode === 'ctf' ? 40 : 0);
+    const y0 = (roundEndAt ? 48 : 10) + (isTeamMode(gameMode) || gameMode === 'koth' ? 40 : 0);
     ctx.fillStyle = 'rgba(12,10,26,0.7)'; roundRect(W / 2 - 150, y0, 300, 36, 8); ctx.fill();
     ctx.textAlign = 'center'; ctx.font = 'bold 13px system-ui, sans-serif'; ctx.fillStyle = E.col;
     ctx.fillText(`${E.name}  ${Math.ceil(left)}s`, W / 2, y0 + 15);
@@ -261,20 +284,40 @@ function drawHud() {
     ctx.fillStyle = left < 30 && Math.floor(left * 2) % 2 === 0 ? '#ff6b6b' : left < 30 ? '#ffb3b3' : '#f4ecdf';
     ctx.fillText(txt, W / 2, 34);
   }
-  if (gameMode === 'harvest' && me.alive) {
+  if (hasGems(gameMode) && me.alive) {
     const fl = me.gemFlash || 0; me.gemFlash = Math.max(0, fl - 1 / 40);
     ctx.textAlign = 'left'; ctx.font = `bold ${16 + Math.round(fl * 8)}px system-ui, sans-serif`;
     ctx.fillStyle = fl > 0 ? `rgb(${Math.round(127 + 128 * fl)},247,255)` : '#7ff7ff';
     ctx.fillText(`◆ ${me.gems || 0} / ${harvestTarget}`, 16 + 12, H - Math.max(70, Math.ceil(WEAPONS.length / 10) * 33 + 14) - 26);
   }
-  if (gameMode === 'ctf') {
-    const y0 = roundEndAt ? 48 : 10;
+  if (gameMode === 'koth') { // who's on the hill, and your time
+    const y0 = roundEndAt ? 48 : 10, hz = hillZone;
+    ctx.fillStyle = 'rgba(12,10,26,0.65)'; roundRect(W / 2 - 130, y0, 260, 34, 8); ctx.fill();
+    ctx.textAlign = 'center'; ctx.font = 'bold 13px system-ui, sans-serif';
+    const holder = hz && hz.holder ? (hz.holder === myId ? { n: 'YOU', c: me.color } : nameOf(hz.holder)) : null;
+    ctx.fillStyle = hz && hz.contested ? '#ff6b5a' : holder ? holder.c : '#9a92b0';
+    ctx.fillText(hz && hz.contested ? '♛ Hill contested!' : holder ? `♛ ${holder.n} ${holder.n === 'YOU' ? 'hold' : 'holds'} the hill` : '♛ The hill is free', W / 2, y0 + 14);
+    ctx.font = '10px system-ui, sans-serif'; ctx.fillStyle = '#c9c0dd';
+    ctx.fillText(`your time ${Math.floor(me.hill || 0)} / ${curCfg.hold} s`, W / 2, y0 + 28);
+    if (hz) edgeArrow(hz.x, hz.y, '#ffd34a');
+  }
+  if (gameMode === 'dom') for (const z of domPts) edgeArrow(z.x, z.y, z.owner >= 0 ? TEAM_COLORS[z.owner] : '#d8d2ea', z.name);
+  if (isTeamMode(gameMode)) {
+    const y0 = roundEndAt ? 48 : 10, ctf = gameMode === 'ctf';
     ctx.fillStyle = 'rgba(12,10,26,0.65)'; roundRect(W / 2 - 110, y0, 220, 34, 8); ctx.fill();
     ctx.textAlign = 'center'; ctx.font = 'bold 22px system-ui, sans-serif';
     ctx.fillStyle = TEAM_COLORS[0]; ctx.fillText(String(teamScore[0]), W / 2 - 30, y0 + 25);
     ctx.fillStyle = '#aaa'; ctx.fillText(':', W / 2, y0 + 24);
     ctx.fillStyle = TEAM_COLORS[1]; ctx.fillText(String(teamScore[1]), W / 2 + 30, y0 + 25);
     ctx.font = 'bold 10px system-ui, sans-serif';
+    if (!ctf) { // crystals or points to win, and (Domination) the points each team holds
+      for (const t of [0, 1]) {
+        const sx2 = W / 2 + (t ? 76 : -76);
+        ctx.fillStyle = TEAM_COLORS[t];
+        ctx.fillText(gameMode === 'dom' ? domPts.filter((z) => z.owner === t).map((z) => z.name).join(' ') || '–' : '◆', sx2, y0 + 15);
+        ctx.fillStyle = '#9a92b0'; ctx.fillText(`to ${gameMode === 'dom' ? curCfg.domwin : harvestTarget}`, sx2, y0 + 28);
+      }
+    }
     for (const f of flags) { // flag status under each score
       const sx2 = W / 2 + (f.team ? 76 : -76);
       ctx.fillStyle = TEAM_COLORS[f.team];

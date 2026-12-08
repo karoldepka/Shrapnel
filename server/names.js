@@ -38,18 +38,19 @@ function newMap(same) {
   if (event) endEvent(true);
   scheduleEvent();
   windBase = (Math.random() * 2 - 1) * (cfg.wind || 0) * 70;
-  if (mode === 'harvest') for (let i = 0; i < cfg.gems; i++) placeGem(true);
+  if (S.hasGems(mode)) for (let i = 0; i < cfg.gems; i++) placeGem(true);
   for (let i = 0; i < cfg.armor; i++) placeArmor();
   for (let i = 0; i < cfg.powerups; i++) placePower();
   for (let i = 0; i < cfg.barrels; i++) placeBarrel();
   for (let i = 0; i < cfg.sentries; i++) placeSentry();
   for (let i = 0; i < cfg.rollers; i++) placeRoller();
   setupFlags();
+  setupModes(); // the hill, the control points
   console.log(`[map] ${S.STYLES[style].name}, seed ${seed}, mode ${mode}`);
 }
 
 function setMode(m) {
-  mode = ['dm', 'harvest', 'ctf'].includes(m) ? m : 'dm';
+  mode = ['dm', 'harvest', 'thv', 'ctf', 'koth', 'dom'].includes(m) ? m : 'dm';
   assignTeams();
 }
 
@@ -65,7 +66,7 @@ function startRound(same) {
   timeWarned = false;
   for (const p of players.values()) {
     if (!p.joined) continue;
-    p.kills = 0; p.deaths = 0; p.gems = 0; p.streak = 0; p.armor = 0; p.warnedLeft = 0;
+    p.kills = 0; p.deaths = 0; p.gems = 0; p.hill = 0; p.streak = 0; p.armor = 0; p.warnedLeft = 0;
     spawnPlayer(p);
   }
 }

@@ -68,7 +68,7 @@ function handle(m) {
       myId = m.id;
       buildTerrain(m.seed, m.style | 0, m.carves, m.opts);
       applyMatchInfo(m);
-      feed.push({ parts: [['Map: ' + (STYLES[m.style | 0] || STYLES[0]).name + (gameMode === 'harvest' ? ` · Harvester (first to ${harvestTarget})` : ' · Deathmatch'), '#ffd59a']], t: 6 });
+      feed.push({ parts: [['Map: ' + (STYLES[m.style | 0] || STYLES[0]).name + ' · ' + (MODE_NAMES[gameMode] || 'Deathmatch') + (gameMode === 'harvest' || gameMode === 'thv' ? ` (first to ${harvestTarget})` : ''), '#ffd59a']], t: 6 });
       joinEl.classList.add('hidden');
       statusEl.textContent = '';
       break;
@@ -100,7 +100,14 @@ function handle(m) {
     case 'near': { // someone is close to winning the round
       let txt, col = '#ffcf3a';
       if (m.time) txt = '30 seconds left!';
-      else if (m.team >= 0) { txt = m.team === me.team ? 'One more capture to win!' : `${TEAM_NAMES[m.team]} team needs one more capture!`; col = TEAM_COLORS[m.team]; }
+      else if (m.team >= 0 && gameMode === 'ctf') { txt = m.team === me.team ? 'One more capture to win!' : `${TEAM_NAMES[m.team]} team needs one more capture!`; col = TEAM_COLORS[m.team]; }
+      else if (m.team >= 0) { // Team Harvester (crystals) or Domination (points)
+        const u = m.unit === 'pts' ? 'point' : 'crystal', us = `${m.left} ${u}${m.left === 1 ? '' : 's'}`;
+        txt = m.team === me.team ? `Your team is ${us} from winning!` : `${TEAM_NAMES[m.team]} team is ${us} from winning!`; col = TEAM_COLORS[m.team];
+      }
+      else if (m.unit === 's') { // King of the Hill: seconds on the hill
+        if (m.id === myId) txt = `${m.left} s more on the hill to win!`; else { const w = nameOf(m.id); txt = `${w.n} is ${m.left} s from winning the hill!`; col = w.c; }
+      }
       else if (m.id === myId) txt = `${m.left} crystal${m.left === 1 ? '' : 's'} to win!`;
       else { const w = nameOf(m.id); txt = `${w.n} is ${m.left} crystal${m.left === 1 ? '' : 's'} from winning!`; col = w.c; }
       showAnnounce(txt, col, 2.4);
@@ -204,15 +211,15 @@ function handle(m) {
 // sound and a short announcement: you took the lead, you're tied for it, you lost it.
 let leadState = null;
 function leadOf(m) {
-  if (gameMode === 'ctf') {
+  if (isTeamMode(gameMode)) {
     if (!m.ts || !(me.team >= 0)) return null;
     const a = m.ts[me.team], b = m.ts[1 - me.team];
     return a === 0 && b === 0 ? 'none' : a > b ? 'lead' : a === b ? 'tied' : 'behind';
   }
-  const score = (k, g) => (gameMode === 'harvest' ? g || 0 : k || 0);
-  const mine = score(me.kills, me.gems);
+  const score = (k, g, h) => (gameMode === 'harvest' ? g || 0 : gameMode === 'koth' ? h || 0 : k || 0);
+  const mine = score(me.kills, me.gems, me.hill);
   let top = 0;
-  for (const r of remotes.values()) top = Math.max(top, score(r.kills, r.gems));
+  for (const r of remotes.values()) top = Math.max(top, score(r.kills, r.gems, r.hill));
   if (!remotes.size || (mine === 0 && top === 0)) return 'none';
   return mine > top ? 'lead' : mine === top ? 'tied' : 'behind';
 }
@@ -222,7 +229,7 @@ function checkLead(m) {
   const was = leadState;
   leadState = s;
   if (was === null || was === s || s === 'none') return;
-  const team = gameMode === 'ctf';
+  const team = isTeamMode(gameMode);
   const say = (txt, col) => { if (!announce || announce.t <= 0.3) showAnnounce(txt, col, 1.6); }; // (not over a more important one)
   if (s === 'lead') { say(team ? 'YOUR TEAM LEADS' : 'YOU TOOK THE LEAD', '#ffd34a'); sfx.lead('lead'); }
   else if (s === 'tied') { say(team ? 'SCORES TIED' : 'TIED FOR THE LEAD', '#cfd6ff'); sfx.lead('tied'); }
@@ -277,7 +284,7 @@ function onSnap(m) {
       if (p.c) me.color = p.c;
       me.fuel = p.fu ?? 1; me.burning = !!p.bn;
       if (me.flaming && me.fuel <= 0) stopFlame();
-      me.gems = p.gm || 0;
+      me.gems = p.gm || 0; me.hill = p.kh || 0;
       if (me.lasering && p.le <= 0) stopLaser();
       me.defEnergy = p.se ?? 1;
       if (me.shielding && p.se <= 0) stopLaser();
@@ -291,7 +298,7 @@ function onSnap(m) {
     const wasDead = !r.alive;
     r.name = p.n; r.color = p.c; r.alive = !!p.al; r.hp = p.hp; r.maxHp = p.mh || C.MAX_HP;
     r.tx = p.x; r.ty = p.y; r.tvx = p.vx; r.tvy = p.vy; r.t = nowT;
-    r.aim = p.a; r.weapon = p.w; r.charge = p.ch; r.facing = p.f; r.rope = p.r; r.kills = p.k; r.deaths = p.d; r.beam = p.lz; r.gems = p.gm || 0; r.flaming = !!p.fl; r.jet = !!p.jt; r.burning = !!p.bn;
+    r.aim = p.a; r.weapon = p.w; r.charge = p.ch; r.facing = p.f; r.rope = p.r; r.kills = p.k; r.deaths = p.d; r.beam = p.lz; r.gems = p.gm || 0; r.hill = p.kh || 0; r.flaming = !!p.fl; r.jet = !!p.jt; r.burning = !!p.bn;
     r.team = p.tm ?? -1; r.armor = p.am || 0; r.bot = !!p.b; r.pw = p.pw || 0; r.bubble = p.sb || 0; r.def = !!p.sd;
     if (wasDead && r.alive) { r.x = p.x; r.y = p.y; }
   }
@@ -330,6 +337,8 @@ function onSnap(m) {
   flags.length = 0;
   for (const f of m.fg || []) flags.push({ team: f[0], x: f[1], y: f[2], carrier: f[3], home: !!f[4], hx: f[5], hy: f[6] });
   if (m.ts) { teamScore[0] = m.ts[0]; teamScore[1] = m.ts[1]; }
+  hillZone = m.hl ? { x: m.hl[0], y: m.hl[1], r: m.hl[2], holder: m.hl[3], contested: !!m.hl[4] } : null;
+  domPts = m.dp ? m.dp.map((a) => ({ name: a[0], x: a[1], y: a[2], r: a[3], owner: a[4], team: a[5], amt: a[6] / 100 })) : [];
   const aseen = new Set();
   for (const a of m.ar || []) {
     aseen.add(a[0]);
@@ -345,8 +354,8 @@ function onSnap(m) {
   syncMap(sentries, m.sn, (o, a) => { o.x = a[1]; o.y = a[2]; o.taim = a[3]; if (o.aim === undefined) o.aim = a[3]; o.hp = a[4]; o.locking = a[5]; o.target = a[6]; });
   // the crown: most kills (Deathmatch) or crystals (Harvester), if someone is ahead alone
   let best = 0, bestId = 0, tie = false;
-  const score = (k, g) => (gameMode === 'harvest' ? g : gameMode === 'dm' ? k : 0);
-  for (const p of m.p) { const s = score(p.k, p.gm || 0); if (s > best) { best = s; bestId = p.id; tie = false; } else if (s === best && s > 0) tie = true; }
+  const score = (k, g, h) => (gameMode === 'harvest' ? g : gameMode === 'dm' ? k : gameMode === 'koth' ? h : 0);
+  for (const p of m.p) { const s = score(p.k, p.gm || 0, p.kh || 0); if (s > best) { best = s; bestId = p.id; tie = false; } else if (s === best && s > 0) tie = true; }
   leaderId = tie ? 0 : bestId;
   if (m.wd !== undefined) windNow = m.wd;
   if (m.ev) setEvent(m.ev[0], m.ev[1]); else if (curEvent) setEvent(null);

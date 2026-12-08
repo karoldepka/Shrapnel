@@ -11,7 +11,7 @@ function scheduleEvent() {
 }
 function startEvent() {
   const off = String(cfg.evoff || '').split(',');
-  const ok = Object.keys(EVENTS).filter((k) => !off.includes(k) && (!EVENTS[k].harvest || mode === 'harvest'));
+  const ok = Object.keys(EVENTS).filter((k) => !off.includes(k) && (!EVENTS[k].harvest || S.hasGems(mode)));
   const fresh = ok.filter((k) => k !== lastEventK); // not the same one twice in a row, if there's a choice
   const kinds = process.env.EVENT_ONLY ? [process.env.EVENT_ONLY] : fresh.length ? fresh : ok;
   if (!kinds.length) { scheduleEvent(); return; } // every event switched off

@@ -16,6 +16,15 @@ const DIFFICULTY = {
 const MAX_BOTS = 50;
 
 const rand = (a, b) => a + Math.random() * (b - a);
+// A far goal across the map: head for a waypoint on the ground surface a few hundred px that way, so
+// bots go over the hills (rope, jump, jetpack) instead of tunnelling into them.
+function farWaypoint(T, b, ai) {
+  const g = ai.goal;
+  if (!g || Math.abs(g.x - b.x) <= 450) return;
+  const wx = clampX(b.x + Math.sign(g.x - b.x) * 360), sy = floorNear(T, wx, b.y);
+  ai.goal = { x: wx, y: sy === null ? Math.min(b.y, g.y) - 40 : sy - R - 2 };
+  ai.flagGoal = false; ai.far = true;
+}
 // the floor in column x closest to height y (a little above counts as closer than below), or null over water
 function floorNear(T, x, y) {
   let best = null, bs = 1e9;
@@ -271,9 +280,9 @@ module.exports = function createBots(api) {
     if (ai.thinkT <= 0) {
       ai.thinkT = rand(0.3, 0.5);
       let best = null, bs = 1e9;
-      const ctf = api.mode() === 'ctf', dark = api.event && api.event() === 'dark';
+      const ctf = api.mode() === 'ctf', teams = S.isTeamMode(api.mode()), dark = api.event && api.event() === 'dark';
       for (const q of api.players.values()) {
-        if (q === p || !q.alive || !q.joined || (ctf && q.team === p.team)) continue;
+        if (q === p || !q.alive || !q.joined || (teams && q.team === p.team)) continue;
         const d = Math.hypot(q.x - b.x, q.y - b.y);
         if (d > C.BOT_SIGHT) continue; // out of sight range
         // only what a player would see on screen from here (and so the player sees the bot, too)
@@ -288,9 +297,9 @@ module.exports = function createBots(api) {
       ai.goal = null;
       ai.gem = null;
       ai.flagGoal = false;
-      ai.far = false;
+      ai.far = false; ai.objective = false;
       // Harvester: dig for crystals unless an enemy is close and in sight
-      if (api.mode() === 'harvest') {
+      if (S.hasGems(api.mode())) {
         const fight = best && Math.hypot(best.x - b.x, best.y - b.y) < 200 && !T.raycast(b.x, b.y, best.x, best.y, R + 2, R + 2);
         if (!fight) {
           let gs = 1e9;
@@ -342,17 +351,35 @@ module.exports = function createBots(api) {
           }
           else if (theirs.carrier) { const c = api.players.get(theirs.carrier); if (c && !close) ai.goal = { x: c.x + (b.x < c.x ? -60 : 60), y: c.y }; } // escort
           else if (!close) { ai.goal = { x: theirs.x, y: theirs.y }; ai.flagGoal = true; }
-          // a far goal across the map: head for a waypoint on the ground surface a few hundred px that way,
-          // so bots go over the hills (rope, jump, jetpack) instead of tunnelling into them
-          const g = ai.goal;
-          if (g && Math.abs(g.x - b.x) > 450) {
-            const wx = clampX(b.x + Math.sign(g.x - b.x) * 360), sy = floorNear(T, wx, b.y);
-            ai.goal = { x: wx, y: sy === null ? Math.min(b.y, g.y) - 40 : sy - R - 2 };
-            ai.flagGoal = false; ai.far = true;
-          }
+          farWaypoint(T, b, ai);
         }
       }
-      const busy = ai.flagRun || (ctf && ai.goal); // on a flag job, only a pickup right next to us is worth it
+      // King of the Hill: get onto the hill and stay on it (moving about inside, to be hard to hit);
+      // only a fight right in the face takes over
+      const md = api.mode();
+      if (md === 'koth' && api.hill()) {
+        const h = api.hill(), close = best && Math.hypot(best.x - b.x, best.y - b.y) < 110;
+        const inHill = Math.hypot(h.x - b.x, h.y - b.y) < h.r * 0.75;
+        if (!close && (!inHill || !ai.goal || Math.hypot(ai.goal.x - h.x, ai.goal.y - h.y) > h.r * 0.7)) {
+          ai.goal = inHill ? { x: h.x + rand(-h.r * 0.5, h.r * 0.5), y: h.y } : { x: h.x, y: h.y };
+          ai.gem = null;
+        }
+        ai.objective = true; farWaypoint(T, b, ai);
+      }
+      // Domination: attackers go for the nearest point their team doesn't hold (a point being taken from
+      // us first); a third of the team guards the held point nearest home
+      if (md === 'dom' && p.team >= 0 && api.domPoints().length) {
+        const pts = api.domPoints(), close = best && Math.hypot(best.x - b.x, best.y - b.y) < 110;
+        const home = p.team === 0 ? 0 : C.MAP_W, dist = (q) => Math.hypot(q.x - b.x, q.y - b.y);
+        let q = null;
+        if (p.id % 3 === 0) q = pts.filter((o) => o.owner === p.team).sort((u, v) => Math.abs(u.x - home) - Math.abs(v.x - home))[0];
+        if (!q) q = pts.filter((o) => o.owner !== p.team || o.team !== p.team).sort((u, v) => dist(u) - dist(v) - (u.owner === p.team ? 400 : 0) + (v.owner === p.team ? 400 : 0))[0];
+        if (!q) q = pts.slice().sort((u, v) => dist(u) - dist(v))[0];
+        const inside = dist(q) < q.r * 0.7;
+        if (!close) { ai.goal = inside ? { x: q.x + rand(-q.r * 0.4, q.r * 0.4), y: q.y } : { x: q.x, y: q.y }; ai.gem = null; }
+        ai.objective = true; farWaypoint(T, b, ai);
+      }
+      const busy = ai.flagRun || ((ctf || ai.objective) && ai.goal); // on a flag job, only a pickup right next to us is worth it
       if (!p.pw && !ai.flagRun) { // power-ups nearby are worth a detour
         let pd = busy ? 140 : 380;
         for (const a of api.powers()) {

@@ -181,7 +181,7 @@ function drawNinja(x, y, color, aim, facing, weapon, charge, walkPhase, vx) {
 function drawTag(x, y, name, color, hp, armor, gemsN, maxHp = 100) {
   ctx.font = 'bold 7px system-ui, sans-serif';
   ctx.textAlign = 'center';
-  const showGems = gameMode === 'harvest';
+  const showGems = hasGems(gameMode);
   const top = showGems ? y - 28 : y - 20;
   ctx.fillStyle = 'rgba(0,0,0,0.6)';
   ctx.fillText(name, x + 0.5, top + 0.5);

@@ -28,6 +28,7 @@ function render() {
   for (const b of rollers.values()) drawRoller(b);
   for (const g of gems.values()) drawGem(g);
   drawFlags();
+  drawZones();
 
   for (const r of remotes.values()) {
     if (!r.alive) continue;

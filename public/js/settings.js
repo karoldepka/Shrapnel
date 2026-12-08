@@ -172,7 +172,7 @@ function buildCfgForm(el, values) {
     const all = (t) => words.every((w) => t.includes(w));
     const seen = new Set();
     for (const r of rows) {
-      let show = !(r.d.dataset.only && r.d.dataset.only !== inputs.mode.get());
+      let show = !(r.d.dataset.only && !r.d.dataset.only.split(',').includes(inputs.mode.get()));
       const own = all(r.text);
       if (r.items) { let any = false; for (const it of r.items) { const hit = own || all(it.text); it.el.style.display = hit ? '' : 'none'; any = any || hit; } show = show && any; }
       else if (r.tune) show = show && r.tune.filter(own ? '' : q.value.trim().toLowerCase()) > 0;

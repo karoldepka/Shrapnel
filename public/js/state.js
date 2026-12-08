@@ -3,7 +3,8 @@
 'use strict';
 
 const { C, WEAPONS, STYLES, SETTINGS, cleanSettings, weaponsOff, TUNABLES, applyTuning, Terrain, Phys, hash2, fbm, valueNoise,
-  BUILD_STATS, STAT_DEF, weaponCost, buildPool, defaultBuild, buildCost, cleanBuild, buildOff, buildMods, WEAPON_GROUPS } = window.Shared;
+  BUILD_STATS, STAT_DEF, weaponCost, buildPool, defaultBuild, buildCost, cleanBuild, buildOff, buildMods, WEAPON_GROUPS,
+  isTeamMode, hasGems, MODE_NAMES } = window.Shared;
 let theme = THEMES.meadow;
 let lastDigSfx = 0, lastRemoteDigSfx = 0, lastRicSfx = 0;
 const DIG_R = 10; // must match DIG_RADIUS in server.js
@@ -27,6 +28,7 @@ function setEvent(k, left) {
 }
 const flags = [];
 const teamScore = [0, 0];
+let hillZone = null, domPts = []; // King of the Hill's zone, Domination's control points (from snapshots)
 const TEAM_COLORS = ['#e8453c', '#3d8bfd'], TEAM_NAMES = ['Red', 'Blue'];
 let hitMark = 0, hitKill = false, announce = null; // crosshair hit marker, big centre-screen announcements
 const R = C.PLAYER_R;

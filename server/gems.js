@@ -66,7 +66,7 @@ function dropGems(x, y, total) {
 }
 
 function updateGems(dt) {
-  if (mode !== 'harvest') return;
+  if (!S.hasGems(mode)) return;
   const t = now();
   if (cfg.respawn > 0 && gems.length < cfg.gems && t > gemRefillAt) { placeGem(); gemRefillAt = t + cfg.respawn * 1000; }
   for (const g of gems) {
@@ -118,8 +118,10 @@ function updateGems(dt) {
       g.dead = true;
       p.gems += g.v;
       broadcast({ t: 'fx', k: 'gem', x: g.x, y: g.y, id: p.id, v: g.v, air: g.chute ? 1 : 0 });
-      if (p.gems >= cfg.target) finishRound(p, 'target');
-      else warnNearWin(p, cfg.target - p.gems);
+      if (mode === 'harvest') { // (Team Harvester counts the team's crystals: see modes.js)
+        if (p.gems >= cfg.target) finishRound(p, 'target');
+        else warnNearWin(p, cfg.target - p.gems);
+      }
       break;
     }
   }

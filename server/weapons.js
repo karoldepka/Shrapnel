@@ -169,7 +169,7 @@ function fireTesla(p, w, sx, sy, ang) {
     let best = null, bd = range;
     for (const q of players.values()) {
       if (hit.has(q.id) || !q.alive) continue;
-      if (mode === 'ctf' && !cfg.ff && q.team === p.team) continue;
+      if (S.isTeamMode(mode) && !cfg.ff && q.team === p.team) continue;
       const d = Math.hypot(q.x - fx, q.y - fy);
       if (n === 0) { // the first jump goes roughly where we aim
         let da = Math.abs(Math.atan2(q.y - sy, q.x - sx) - ang); if (da > Math.PI) da = 2 * Math.PI - da;

@@ -122,9 +122,36 @@ function drawSentry(s) {
     ctx.fillStyle = s.hp > 0.5 ? '#9be05a' : s.hp > 0.25 ? '#ffc94a' : '#ff5b4a'; ctx.fillRect(s.x - 10, s.y - 24, 20 * s.hp, 3);
   }
 }
+// King of the Hill's zone and Domination's control points: a glowing ring on the ground, a soft column of
+// light, and (Domination) the point's letter with a capture ring in the colour of the team taking it
+function drawZones() {
+  const zs = hillZone ? [{ ...hillZone, hill: true }] : domPts;
+  for (const z of zs) {
+    const col = z.hill ? (z.contested ? '#ff6b5a' : z.holder ? (z.holder === myId ? me.color : (remotes.get(z.holder) || {}).color || '#ffd34a') : '#ffd34a')
+      : z.owner >= 0 ? TEAM_COLORS[z.owner] : '#d8d2ea';
+    const pulse = 0.5 + 0.5 * Math.sin(time * 3 + z.x);
+    ctx.save();
+    const g = ctx.createRadialGradient(z.x, z.y, z.r * 0.2, z.x, z.y, z.r);
+    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(1, hexA(col, 0.16 + pulse * 0.08));
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, TAU); ctx.fill();
+    ctx.setLineDash([10, 8]); ctx.lineDashOffset = -time * 20;
+    ctx.strokeStyle = hexA(col, 0.85); ctx.lineWidth = 2.5; ctx.beginPath(); ctx.arc(z.x, z.y, z.r, 0, TAU); ctx.stroke();
+    ctx.setLineDash([]);
+    if (!z.hill && z.team >= 0 && z.amt > 0 && z.amt < 1) { // capture in progress
+      ctx.strokeStyle = TEAM_COLORS[z.team]; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(z.x, z.y, z.r - 6, -Math.PI / 2, -Math.PI / 2 + TAU * z.amt); ctx.stroke();
+    }
+    ctx.textAlign = 'center'; ctx.font = 'bold 22px system-ui, sans-serif'; ctx.fillStyle = hexA(col, 0.9);
+    ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 3;
+    const label = z.hill ? (z.contested ? 'CONTESTED' : '♛') : z.name;
+    ctx.strokeText(label, z.x, z.y - z.r * 0.55); ctx.fillText(label, z.x, z.y - z.r * 0.55);
+    ctx.restore();
+  }
+}
+const hexA = (c, a) => { if (c[0] !== '#') return c; const n = parseInt(c.slice(1, 7), 16); return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`; };
 // the leader's crown
 function drawCrown(x, y) {
-  const top = gameMode === 'harvest' ? y - 40 : y - 32, bob = Math.sin(time * 3) * 1;
+  const top = hasGems(gameMode) ? y - 40 : y - 32, bob = Math.sin(time * 3) * 1;
   ctx.save();
   ctx.translate(x, top + bob);
   ctx.fillStyle = '#ffcf3a'; ctx.strokeStyle = '#7a4a08'; ctx.lineWidth = 1;

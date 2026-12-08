@@ -11,7 +11,7 @@ function snapshot() {
       id: p.id, n: p.name, c: p.color, al: p.alive ? 1 : 0, hp: Math.max(0, Math.round(p.hp)), mh: p.maxHp || C.MAX_HP,
       x: r1(p.x), y: r1(p.y), vx: r1(p.vx), vy: r1(p.vy), a: r1(p.aim * 100) / 100, w: p.weapon,
       ch: Math.round(p.charge * 100) / 100, f: p.facing, r: p.alive ? p.rope : null, k: p.kills, d: p.deaths, b: p.bot ? 1 : 0, gm: p.gems, lz: p.alive ? p.beam : null, ht: heatInfo(p), fl: p.alive && p.flameOn ? 1 : 0, jt: p.alive && p.jet ? 1 : 0, fu: Math.round((p.fuel ?? 1) * 100) / 100, bn: p.alive && p.burnT > 0 ? 1 : 0, le: Math.round((p.laserEnergy ?? 1) * 100) / 100,
-      tm: p.team, am: Math.round(p.armor || 0), st: p.streak || 0, cp: p.caps || 0, pw: p.alive && p.pw ? p.pw : 0, pt: p.pw ? Math.max(0, Math.round((p.pwUntil - now()) / 100) / 10) : 0,
+      tm: p.team, am: Math.round(p.armor || 0), st: p.streak || 0, cp: p.caps || 0, kh: mode === 'koth' ? Math.floor(p.hill || 0) : undefined, pw: p.alive && p.pw ? p.pw : 0, pt: p.pw ? Math.max(0, Math.round((p.pwUntil - now()) / 100) / 10) : 0,
       sb: bubbleOn(p) ? Math.round((p.bubbleUntil - now()) / 100) / 10 : 0, sd: p.alive && p.defOn ? 1 : 0, se: Math.round((p.defEnergy ?? 1) * 100) / 100,
     });
   }
@@ -20,9 +20,10 @@ function snapshot() {
     p: ps,
     pr: projectiles.map((q) => [q.id, q.type === 'vortexDone' ? 'vortex' : q.type, r1(q.x), r1(q.y), r1(q.vx), r1(q.vy), q.fuse ? r1(q.fuse - q.age) : -1, q.owner, q.flag || 0]),
     cr: crates.map((c) => [c.id, r1(c.x), r1(c.y), c.landed ? 1 : 0]),
-    gm: mode === 'harvest' ? gems.map((g) => [g.id, r1(g.x), r1(g.y), g.v, g.embedded ? 1 : 0, g.spill ? 1 : 0, g.chute ? 1 : 0]) : null,
+    gm: S.hasGems(mode) ? gems.map((g) => [g.id, r1(g.x), r1(g.y), g.v, g.embedded ? 1 : 0, g.spill ? 1 : 0, g.chute ? 1 : 0]) : null,
     fg: mode === 'ctf' ? flags.map((f) => [f.team, r1(f.x), r1(f.y), f.carrier, f.home ? 1 : 0, r1(f.hx), r1(f.hy)]) : null,
-    ts: mode === 'ctf' ? teamScore : null,
+    ts: S.isTeamMode(mode) ? teamScore : null,
+    ...modeSnapshot(),
     ar: armors.filter((a) => !a.taken).map((a) => [a.id, r1(a.x), r1(a.y)]),
     pu: powers.filter((a) => !a.taken).map((a) => [a.id, r1(a.x), r1(a.y), a.kind]),
     br: barrels.map((b) => [b.id, r1(b.x), r1(b.y), b.boomAt ? 1 : 0]),
@@ -73,6 +74,8 @@ const bots = createBots({
   event: () => (event ? event.k : null),
   wind: () => wind,
   flags: () => flags,
+  hill: () => hill,
+  domPoints: () => domPoints,
   mode: () => mode,
   fire: (p, msg) => handleFire(p, msg),
   drown,
@@ -128,7 +131,7 @@ wss.on('connection', (ws) => {
         p.name = displayName(p.rawName);
         p.joined = true;
         joinTeam(p);
-        if (back && back.until > now() && mode === 'ctf' && (back.team === 0 || back.team === 1)) p.team = back.team;
+        if (back && back.until > now() && S.isTeamMode(mode) && (back.team === 0 || back.team === 1)) p.team = back.team;
         send(p, { t: 'welcome', id: p.id, seed, style, carves, ...settingsInfo() });
         spawnPlayer(p);
         broadcast({ t: 'info', m: `${p.name} joined` });

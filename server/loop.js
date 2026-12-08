@@ -25,6 +25,7 @@ setInterval(() => {
   updateCrates(dt);
   updateGems(dt);
   updateFlags(dt);
+  updateModes(dt);
   updateArmor();
   updatePowers();
   updateBarrels(dt);

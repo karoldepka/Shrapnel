@@ -8,7 +8,7 @@ function findSpawn(range, base, who) {
   const R = C.PLAYER_R;
   let best = null, bestScore = -1e9;
   const others = [];
-  if (!base) for (const p of players.values()) if (p.alive && p !== who && !(mode === 'ctf' && who && p.team === who.team)) others.push(p);
+  if (!base) for (const p of players.values()) if (p.alive && p !== who && !(S.isTeamMode(mode) && who && p.team === who.team)) others.push(p);
   const hazards = base ? [] : projectiles.filter((q) => q.type === 'mine' || q.type === 'spike' || q.type === 'dynamite').concat(fires);
   for (let attempt = 0; attempt < 50; attempt++) {
     const x = range ? rand(range[0], range[1]) : rand(260, C.MAP_W - 260);
@@ -46,7 +46,7 @@ function findSpawn(range, base, who) {
 }
 
 function spawnPlayer(p) {
-  const s = findSpawn(mode === 'ctf' && p.team >= 0 ? (p.team === 0 ? [150, C.MAP_W * 0.3] : [C.MAP_W * 0.7, C.MAP_W - 150]) : null, false, p);
+  const s = findSpawn(S.isTeamMode(mode) && p.team >= 0 ? (p.team === 0 ? [150, C.MAP_W * 0.3] : [C.MAP_W * 0.7, C.MAP_W - 150]) : null, false, p);
   p.x = s.x; p.y = s.y; p.vx = 0; p.vy = 0;
   if (p.bot && !p.buildSrc) setBuild(p, null);
   applyBuild(p); // the character build: max and starting health, movement, weapons carried
