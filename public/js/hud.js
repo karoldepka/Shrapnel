@@ -323,6 +323,11 @@ function drawHud() {
     ctx.fillText(`Respawning in ${left.toFixed(1)}s`, W / 2, H / 2 + 8);
   }
 
+  if (captureMouse && !mouseLocked() && !paused) { // mouse capture is on but the mouse is free
+    ctx.textAlign = 'center'; ctx.font = '600 13px system-ui, sans-serif';
+    ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillText('Click to capture the mouse', W / 2 + 1, 59);
+    ctx.fillStyle = '#ffd59a'; ctx.fillText('Click to capture the mouse', W / 2, 58);
+  }
   if (paused) {
     ctx.fillStyle = 'rgba(8,6,20,0.55)'; ctx.fillRect(0, 0, W, H);
     ctx.textAlign = 'center';
@@ -337,7 +342,7 @@ function drawHud() {
   // help
   if (showHelp) {
     const k = keyLabel;
-    const lines = ['Mouse: aim', 'LMB: fire (hold = power)', 'RMB: shoot / release rope', `${k('left')} ${k('right')}: walk · swing`, `${k('up')} ${k('down')}: climb rope · jump`, `${k('jump')}: jump / let go`, `${k('jet')} (hold): jetpack`, `${k('dig')} / middle mouse: dig`, `${k('prev')} ${k('next')}, wheel: weapon`, '1…0 (press again): next row of weapons', `${k('botAdd')} ${k('botDel')}: add / remove bot`, `${k('keys')} / Esc: key config`, `${k('pause')}: pause (everyone)`, `${k('help')}: hide help`];
+    const lines = ['Mouse: aim', 'LMB: fire (hold = power)', 'RMB: shoot / release rope', `${k('left')} ${k('right')}: walk · swing`, `${k('up')} ${k('down')}: climb rope · jump`, `${k('jump')}: jump / let go`, `${k('jet')} (hold): jetpack`, `${k('dig')} / middle mouse: dig`, `${k('prev')} ${k('next')}, wheel: weapon`, '1…0 (press again): next row of weapons', `${k('botAdd')} ${k('botDel')}: add / remove bot`, `${k('keys')} / Esc: key config`, `${k('pause')}: pause (everyone)`, `${k('fullscreen')}: fullscreen`, `${k('help')}: hide help`];
     const hw = 215, hh = lines.length * 16 + 14, hx = W - hw - 16, hy = H - hh - 16;
     ctx.globalAlpha = clamp(helpTimer, 0, 1);
     ctx.fillStyle = 'rgba(12,10,26,0.6)';

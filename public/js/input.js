@@ -23,6 +23,7 @@ function onAction(id) {
   else if (id === 'botDel') net({ t: 'bots', d: -1 });
   else if (id === 'help') { showHelp = !showHelp; helpTimer = 1e9; }
   else if (id === 'keys') openKeyCfg();
+  else if (id === 'fullscreen') toggleFullscreen();
 }
 function onActionUp(id) {
   if (id === 'dig' && !held('dig')) setDig(false);
@@ -41,7 +42,8 @@ window.addEventListener('keydown', (e) => {
         binds[id][slot] = e.code;
       }
       capture = null; rebuildBinds(); renderKeyCfg();
-    } else if (e.code === 'Escape' || codeToAction[e.code] === 'keys') closeKeyCfg();
+    } else if (e.code === 'Escape' && performance.now() - unlockedAt < 400) { /* the Esc that freed the mouse already opened this */ }
+    else if (e.code === 'Escape' || codeToAction[e.code] === 'keys') closeKeyCfg();
     return;
   }
   if (!joinEl.classList.contains('hidden')) {
@@ -62,10 +64,15 @@ window.addEventListener('keyup', (e) => {
   if (id) onActionUp(id);
 });
 window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; releaseFire(); setDig(false); });
-window.addEventListener('mousemove', (e) => { mouse.x = e.clientX; mouse.y = e.clientY; });
+window.addEventListener('mousemove', (e) => {
+  if (mouseLocked()) { // captured: move our own cursor by the mouse's movement, kept on the screen
+    mouse.x = clamp(mouse.x + e.movementX, 0, W - 1); mouse.y = clamp(mouse.y + e.movementY, 0, H - 1);
+  } else { mouse.x = e.clientX; mouse.y = e.clientY; }
+});
 canvas.addEventListener('mousedown', (e) => {
   e.preventDefault();
   initAudio();
+  if (captureMouse && !mouseLocked() && inGame()) { lockMouse(); return; } // this click just captures the mouse
   if (e.button === 0) startFire();
   else if (e.button === 1) setDig(true);
   else if (e.button === 2) toggleRope();

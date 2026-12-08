@@ -34,5 +34,8 @@ playBtn.onclick = () => {
   localStorage.setItem('shrapnel.diff', document.getElementById('diff').value);
   localStorage.setItem('shrapnel.cfg', JSON.stringify(joinForm.get()));
   playBtn.disabled = true;
+  // still inside the click, which browsers require for both
+  if (wantFullscreen) setFullscreen(true);
+  lockMouse(true);
   connect();
 };

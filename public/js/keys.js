@@ -20,6 +20,7 @@ const ACTIONS = [
   ['help', 'Show / hide help', ['KeyH']],
   ['pause', 'Pause / resume (for everyone)', ['KeyP']],
   ['keys', 'Key config (this menu)', ['KeyK']],
+  ['fullscreen', 'Fullscreen on/off', ['KeyV']],
 ];
 let binds = {};
 try { binds = JSON.parse(localStorage.getItem('shrapnel.keys') || '{}') || {}; } catch (e) { binds = {}; }
@@ -76,6 +77,7 @@ function applyPreset(name) {
 for (const n of Object.keys(PRESETS)) document.getElementById('preset_' + n).onclick = () => applyPreset(n);
 const menuOpen = () => !cfgEl.classList.contains('hidden');
 function openKeyCfg() {
+  unlockMouse();
   document.getElementById('m_match').style.display = connected && myId ? '' : 'none';
   if (connected && myId) fillMatchForm();
   for (const k in keys) keys[k] = false;
@@ -83,7 +85,7 @@ function openKeyCfg() {
   capture = null; renderKeyCfg();
   cfgEl.classList.remove('hidden');
 }
-function closeKeyCfg() { capture = null; cfgEl.classList.add('hidden'); }
+function closeKeyCfg() { capture = null; cfgEl.classList.add('hidden'); lockMouse(); }
 const keyCfgOpen = () => !cfgEl.classList.contains('hidden');
 document.getElementById('keyreset').onclick = () => {
   for (const [id, , def] of ACTIONS) binds[id] = def.slice(0, 2);
