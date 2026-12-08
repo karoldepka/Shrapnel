@@ -13,10 +13,12 @@ function displayName(raw) {
   return out;
 }
 
-function newMap() {
-  seed = (Math.random() * 0xffffffff) >>> 0;
+// same = rebuild the current map (same seed and style) from scratch, e.g. to restart the match
+function newMap(same) {
+  if (!same) seed = (Math.random() * 0xffffffff) >>> 0;
   const forced = S.STYLES.findIndex((st) => st.key === process.env.MAP_STYLE);
-  if (cfg.style >= 0) style = cfg.style;
+  if (same) { /* keep the style */ }
+  else if (cfg.style >= 0) style = cfg.style;
   else if (forced >= 0) style = forced;
   else { let n; do { n = (Math.random() * S.STYLES.length) | 0; } while (n === style && S.STYLES.length > 1); style = n; }
   terrain = new S.Terrain(seed, style, mapOpts());
@@ -51,14 +53,14 @@ function setMode(m) {
   assignTeams();
 }
 
-// New map + reset scores for everyone currently in the game.
-function startRound() {
+// New map (or the same one again, fresh) + reset scores for everyone currently in the game.
+function startRound(same) {
   roundOverAt = 0;
   roundStart = now();
   roundEndAt = cfg.time ? roundStart + cfg.time * 60000 : 0;
   teamScore[0] = teamScore[1] = 0;
   assignTeams();
-  newMap();
+  newMap(same);
   broadcast({ t: 'map', seed, style, ...settingsInfo() });
   timeWarned = false;
   for (const p of players.values()) {

@@ -21,6 +21,8 @@ const ACTIONS = [
   ['pause', 'Pause / resume (for everyone)', ['KeyP']],
   ['keys', 'Menu: settings and keys (also Esc)', ['KeyK', 'Backquote']],
   ['fullscreen', 'Fullscreen on/off', ['KeyV']],
+  ['restart', 'Restart the match (asks first)', ['F6']],
+  ['nextmap', 'Next map (asks first)', ['F7']],
 ];
 let binds = {};
 try { binds = JSON.parse(localStorage.getItem('shrapnel.keys') || '{}') || {}; } catch (e) { binds = {}; }

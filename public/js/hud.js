@@ -343,7 +343,7 @@ function drawHud() {
   // help
   if (showHelp) {
     const k = keyLabel;
-    const lines = ['Mouse: aim', 'LMB: fire (hold = power)', 'RMB: shoot / release rope', `${k('left')} ${k('right')}: walk · swing`, `${k('up')} ${k('down')}: climb rope · jump`, `${k('jump')}: jump / let go`, `${k('jet')} (hold): jetpack`, `${k('dig')} / middle mouse: dig`, `${k('prev')} ${k('next')}, wheel: weapon`, '1…0 (press again): next row of weapons', `${k('botAdd')} ${k('botDel')}: add / remove bot`, `${k('keys')} / Esc: key config`, `${k('pause')}: pause (everyone)`, `${k('fullscreen')}: fullscreen`, `${k('help')}: hide help`];
+    const lines = ['Mouse: aim', 'LMB: fire (hold = power)', 'RMB: shoot / release rope', `${k('left')} ${k('right')}: walk · swing`, `${k('up')} ${k('down')}: climb rope · jump`, `${k('jump')}: jump / let go`, `${k('jet')} (hold): jetpack`, `${k('dig')} / middle mouse: dig`, `${k('prev')} ${k('next')}, wheel: weapon`, '1…0 (press again): next row of weapons', `${k('botAdd')} ${k('botDel')}: add / remove bot`, `${k('keys')} / Esc: menu`, `${k('pause')}: pause (everyone)`, `${k('fullscreen')}: fullscreen`, `${k('restart')} / ${k('nextmap')}: restart / next map`, `${k('help')}: hide help`];
     const hw = 215, hh = lines.length * 16 + 14, hx = W - hw - 16, hy = H - hh - 16;
     ctx.globalAlpha = clamp(helpTimer, 0, 1);
     ctx.fillStyle = 'rgba(12,10,26,0.6)';

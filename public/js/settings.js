@@ -215,5 +215,13 @@ document.getElementById('m_apply').onclick = () => {
   net({ t: 'settings', cfg: next });
   closeKeyCfg();
 };
+// restart the match on this map / move on to a new map, for everyone (also on keys, see ACTIONS)
+function roundCmd(k) {
+  if (!confirm(k === 'restart' ? 'Restart the match on this map? Scores go back to zero for everyone.' : 'Skip to the next map? Scores go back to zero for everyone.')) return;
+  net({ t: 'round', k });
+  closeKeyCfg();
+}
+document.getElementById('m_restart').onclick = () => roundCmd('restart');
+document.getElementById('m_next').onclick = () => roundCmd('next');
 document.getElementById('m_export').onclick = () => exportSettings(matchForm.get());
 document.getElementById('m_import').onclick = () => importInto(matchForm);

@@ -29,6 +29,7 @@ Open http://localhost:3000. Other players on your network join with the `network
 | V | Fullscreen on or off (also a button in the menu, and a checkbox on the join screen). |
 | P | Pause or resume the game for everyone on the server. Everything freezes, including the round timer; the screen says who paused. |
 | Esc / K / ` | Open the menu (Display: fullscreen, and **Capture the mouse**: the pointer is locked to the game so it can't leave the window; Esc frees it and opens the menu, a click captures it again): match and map settings, and key bindings. Click a key slot and press a key to rebind it, or pick a preset (WASD, ESDF, arrows). Bindings are saved in the browser. |
+| F6 / F7 | Restart the match on the same map / skip to the next map, for everyone (it asks first; also buttons in the menu). Scores go back to zero. |
 
 ## Weapons
 

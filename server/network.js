@@ -152,6 +152,14 @@ wss.on('connection', (ws) => {
         break;
       }
       case 'pause': if (p.joined) setPause(!pausedAt, p.name); break;
+      case 'round': { // anyone can restart the match on this map, or skip to the next map
+        if (!p.joined) break;
+        const same = msg.k === 'restart';
+        if (pausedAt) setPause(false, p.name);
+        startRound(same);
+        broadcast({ t: 'info', m: same ? `${p.name} restarted the match` : `${p.name} skipped to the next map` });
+        break;
+      }
       case 'fire': if (!pausedAt) handleFire(p, msg); break;
       case 'drown': drown(p); break;
       case 'dig': p.digOn = !!msg.on && p.alive; break;

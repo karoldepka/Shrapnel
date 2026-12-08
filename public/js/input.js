@@ -24,6 +24,7 @@ function onAction(id) {
   else if (id === 'help') { showHelp = !showHelp; helpTimer = 1e9; }
   else if (id === 'keys') openKeyCfg();
   else if (id === 'fullscreen') toggleFullscreen();
+  else if (id === 'restart' || id === 'nextmap') { unlockMouse(); roundCmd(id === 'restart' ? 'restart' : 'next'); }
 }
 function onActionUp(id) {
   if (id === 'dig' && !held('dig')) setDig(false);
