@@ -1852,7 +1852,7 @@ wss.on('connection', (ws) => {
         if (p.joined) return;
         p.rawName = String(msg.name || 'Ninja').replace(/[<>]/g, '').trim().slice(0, 16) || 'Ninja';
         p.color = p.baseColor = /^#[0-9a-fA-F]{6}$/.test(msg.color) ? msg.color : '#e74c3c';
-        p.skin = msg.skin === 1 ? 1 : 0; // 0 ninja, 1 winged hussar
+        p.skin = [1, 2, 3].includes(msg.skin) ? msg.skin : 0; // 0 ninja, 1 winged hussar, 2 centurion, 3 viking
         let firstHuman = ![...players.values()].some((q) => q.joined && !q.bot);
         if (firstHuman && emptySince) firstHuman = false; // back within the grace period: the game goes on as it was
         emptySince = 0;

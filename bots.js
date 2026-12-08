@@ -104,7 +104,7 @@ module.exports = function createBots(api) {
     const free = NAMES.filter((n) => !used.has('Bot ' + n));
     let name = free.length ? 'Bot ' + free[(Math.random() * free.length) | 0] : '';
     for (let k = 2; !name; k++) { const n = 'Bot ' + NAMES[(Math.random() * NAMES.length) | 0] + ' ' + k; if (!used.has(n)) name = n; }
-    const p = api.addPlayer({ bot: true, name, color: COLORS[(Math.random() * COLORS.length) | 0], skin: Math.random() < 0.3 ? 1 : 0 });
+    const p = api.addPlayer({ bot: true, name, color: COLORS[(Math.random() * COLORS.length) | 0], skin: (Math.random() * 4) | 0 }); // ninja, hussar, centurion or viking
     p.ai = { thinkT: 0, aimT: rand(1, 2), pending: null, ropeT: 0, ropeCd: 0, stuckT: 0, lastX: 0, goal: null, target: 0, wander: null, wanderT: 0 };
   }
 

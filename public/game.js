@@ -272,7 +272,7 @@
   }
 
   // character picker: animated previews in the chosen colour
-  const SKINS = ['Ninja', 'Winged Hussar'];
+  const SKINS = ['Ninja', 'Winged Hussar', 'Centurion', 'Viking'];
   let chosenSkin = Math.min(SKINS.length - 1, Math.max(0, Number(localStorage.getItem('shrapnel.skin')) || 0));
   const skinsEl = document.getElementById('skins'), skinCards = [];
   SKINS.forEach((label, i) => {
@@ -285,6 +285,7 @@
     skinsEl.appendChild(card);
     skinCards.push({ el: card, cx: cv.getContext('2d') });
   });
+  const PREVIEW_W = Math.max(0, WEAPONS.findIndex((w) => w.key === 'shotgun')); // small gun, keeps the face visible
   function drawSkinPreviews() {
     if (!joinEl.classList.contains('hidden')) {
       const main = ctx;
@@ -293,7 +294,7 @@
         ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, 128, 112);
         ctx.setTransform(4, 0, 0, 4, 0, 0);
         const run = Math.sin(time * 0.8) * 160; // sway back and forth to show the wings move
-        drawNinja(16, 17, chosenColor, -0.3, 1, 0, 0, time * 10, run, i);
+        drawNinja(16, 17, chosenColor, -0.3, 1, PREVIEW_W, 0, time * 10, run, i);
       }
       ctx = main;
     }
@@ -2232,12 +2233,67 @@
     if (Math.random() < 0.35) particles.push({ type: 'spark', x: x - dir * rand(8, 18), y: y + rand(-6, 6), vx: -dir * 260, vy: 0, life: 0.12, max: 0.12, size: 1, grav: 0, color: 'rgba(255,255,255,0.7)' });
   }
 
-  // skin: 0 = ninja, 1 = winged hussar
+  // Roman centurion: a red cloak from the shoulders that streams out behind
+  function drawCenturionCape(facing, vx) {
+    const b = -facing, s = Math.min(5, Math.abs(vx || 0) / 70);
+    const w1 = Math.sin(time * 11) * 1.2, w2 = Math.sin(time * 11 + 1.6) * 1.4;
+    ctx.fillStyle = '#a8202a';
+    ctx.beginPath();
+    ctx.moveTo(b * 1, -5.5);
+    ctx.quadraticCurveTo(b * (10 + s), -5 + w1 - s * 0.6, b * (12.5 + s * 1.6), 4 + w2 - s);
+    ctx.quadraticCurveTo(b * (10.5 + s), 9 + w1 * 0.5, b * (7 + s * 0.8), 10 - s * 0.4);
+    ctx.lineTo(b * 2, 7);
+    ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#6e1218'; ctx.lineWidth = 0.6; ctx.stroke();
+  }
+
+  // Viking: fur over the shoulders and a round wooden shield slung on the back
+  function drawVikingBack(facing) {
+    const b = -facing;
+    ctx.fillStyle = '#6b4a2e';
+    ctx.beginPath(); ctx.ellipse(b * 4.5, -3.5, 5, 3.6, b * 0.5, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#87603c';
+    for (let k = 0; k < 5; k++) { ctx.beginPath(); ctx.arc(b * (1.5 + k * 1.5), -6 + Math.abs(k - 2) * 0.8, 1.4, 0, TAU); ctx.fill(); }
+    const sx = b * (R + 1.8), sy = -1.5, sr = 6;
+    ctx.fillStyle = '#9a6a3a'; ctx.beginPath(); ctx.arc(sx, sy, sr, 0, TAU); ctx.fill();
+    ctx.save(); ctx.beginPath(); ctx.arc(sx, sy, sr, 0, TAU); ctx.clip();
+    ctx.fillStyle = '#b83a2e'; // painted quarters
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.arc(sx, sy, sr, 0, Math.PI / 2); ctx.closePath(); ctx.fill();
+    ctx.beginPath(); ctx.moveTo(sx, sy); ctx.arc(sx, sy, sr, Math.PI, Math.PI * 1.5); ctx.closePath(); ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = '#5c5f66'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(sx, sy, sr - 0.4, 0, TAU); ctx.stroke();
+    ctx.fillStyle = '#c3c8cf'; ctx.beginPath(); ctx.arc(sx, sy, 1.6, 0, TAU); ctx.fill();
+  }
+
+  // a metal helmet dome over the top half of the head
+  function helmetDome(light, dark) {
+    const hg = ctx.createLinearGradient(-R, -R - 2, R, -2);
+    hg.addColorStop(0, light); hg.addColorStop(1, dark);
+    ctx.fillStyle = hg;
+    ctx.beginPath(); ctx.arc(0, -2.6, R + 0.6, Math.PI, TAU); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = shade(dark, 0.6); ctx.lineWidth = 0.6; ctx.stroke();
+  }
+  // face under a helmet, with eyes looking at the aim
+  function helmetFace(aim, facing) {
+    ctx.fillStyle = '#f2cfa5';
+    ctx.beginPath(); ctx.ellipse(facing * 1.5, -0.6, 5, 3, 0, 0, TAU); ctx.fill();
+  }
+  function helmetEyes(aim, facing) {
+    const ex = Math.cos(aim) * 1.1, ey = Math.sin(aim) * 0.6;
+    ctx.fillStyle = '#111';
+    ctx.fillRect(facing * 1.5 - 3 + ex, -1.6 + ey, 1.5, 1.6);
+    ctx.fillRect(facing * 1.5 + 1.3 + ex, -1.6 + ey, 1.5, 1.6);
+  }
+
+  // skin: 0 = ninja, 1 = winged hussar, 2 = roman centurion, 3 = viking
+  const SKIN_FEET = ['#1b1b22', '#e0b030', '#8a5a2b', '#5a3c24'];
   function drawNinja(x, y, color, aim, facing, weapon, charge, walkPhase, vx, skin) {
     ctx.save();
     ctx.translate(x, y);
-    const hussar = skin === 1;
-    if (hussar) drawHussarWings(facing, vx);
+    skin = skin | 0;
+    if (skin === 1) drawHussarWings(facing, vx);
+    else if (skin === 2) drawCenturionCape(facing, vx);
+    else if (skin === 3) drawVikingBack(facing);
     else {
       // headband tails flutter behind
       const tail = -facing;
@@ -2257,9 +2313,9 @@
     ctx.fillRect(-facing * (R + 0.5) - 1.8, 5, 3.6, 2);
     ctx.fillStyle = '#c94b3a';
     ctx.fillRect(-facing * (R + 0.5) - 2.5, -3, 5, 1.5);
-    // feet
+    // feet (hussars wear yellow boots, centurions sandals, vikings leather boots)
     const step = Math.sin(walkPhase) * 2;
-    ctx.fillStyle = hussar ? '#e0b030' : '#1b1b22'; // hussars wear yellow boots
+    ctx.fillStyle = SKIN_FEET[skin] || SKIN_FEET[0];
     ctx.beginPath(); ctx.ellipse(-3 + step, R - 0.5, 2.6, 1.6, 0, 0, TAU); ctx.fill();
     ctx.beginPath(); ctx.ellipse(3 - step, R - 0.5, 2.6, 1.6, 0, 0, TAU); ctx.fill();
     // body
@@ -2268,29 +2324,19 @@
     ctx.strokeStyle = shade(color, 0.55); ctx.lineWidth = 1; ctx.stroke();
     ctx.fillStyle = 'rgba(255,255,255,0.25)';
     ctx.beginPath(); ctx.arc(-2, -3, 2.5, 0, TAU); ctx.fill();
-    if (hussar) {
+    if (skin === 1) {
       // gold sash across the coat
       ctx.strokeStyle = '#e8c15a'; ctx.lineWidth = 1.3;
       ctx.beginPath(); ctx.moveTo(-R + 1, 4); ctx.lineTo(R - 1, 4); ctx.stroke();
-      // face
-      ctx.fillStyle = '#f2cfa5';
-      ctx.beginPath(); ctx.ellipse(facing * 1.5, -0.6, 5, 3, 0, 0, TAU); ctx.fill();
-      // steel helmet: dome, rim, spike and neck guard
-      const hg = ctx.createLinearGradient(-R, -R - 2, R, -2);
-      hg.addColorStop(0, '#eef2f6'); hg.addColorStop(1, '#7d8794');
-      ctx.fillStyle = hg;
-      ctx.beginPath(); ctx.arc(0, -2.6, R + 0.6, Math.PI, TAU); ctx.closePath(); ctx.fill();
-      ctx.strokeStyle = '#4a525e'; ctx.lineWidth = 0.6; ctx.stroke();
+      helmetFace(aim, facing);
+      // steel helmet: dome, neck guard, rim and spike
+      helmetDome('#eef2f6', '#7d8794');
       ctx.fillStyle = '#9aa4b0';
       ctx.beginPath(); ctx.moveTo(-facing * (R + 0.4), -3); ctx.lineTo(-facing * (R + 2.2), 1.5); ctx.lineTo(-facing * (R - 1.5), 1); ctx.closePath(); ctx.fill();
       ctx.fillStyle = '#e8c15a'; ctx.fillRect(-R - 0.6, -3.4, (R + 0.6) * 2, 1.2);
       ctx.fillStyle = '#c8ced6';
       ctx.beginPath(); ctx.moveTo(-1, -R - 2.4); ctx.lineTo(0, -R - 5.5); ctx.lineTo(1, -R - 2.4); ctx.closePath(); ctx.fill();
-      // eyes looking at aim
-      const ex = Math.cos(aim) * 1.1, ey = Math.sin(aim) * 0.6;
-      ctx.fillStyle = '#111';
-      ctx.fillRect(facing * 1.5 - 3 + ex, -1.6 + ey, 1.5, 1.6);
-      ctx.fillRect(facing * 1.5 + 1.3 + ex, -1.6 + ey, 1.5, 1.6);
+      helmetEyes(aim, facing);
       // nose guard
       ctx.fillStyle = '#aab3be'; ctx.fillRect(facing * 1.5 - 0.5, -3.2, 1, 4.2);
       // a proper moustache
@@ -2299,6 +2345,63 @@
       ctx.moveTo(facing * 1.5 - 3.6, 1.2); ctx.quadraticCurveTo(facing * 1.5 - 1.5, 3, facing * 1.5, 1.6);
       ctx.quadraticCurveTo(facing * 1.5 + 1.5, 3, facing * 1.5 + 3.6, 1.2);
       ctx.stroke();
+    } else if (skin === 2) {
+      // segmented armour bands over the tunic
+      ctx.strokeStyle = '#d3d8de'; ctx.lineWidth = 1.1;
+      for (const yy of [2.6, 4.9]) { const hw = Math.sqrt(Math.max(0, (R + 0.2) ** 2 - yy * yy)); ctx.beginPath(); ctx.moveTo(-hw, yy); ctx.lineTo(hw, yy); ctx.stroke(); }
+      ctx.fillStyle = '#e8c15a'; ctx.fillRect(-1, 2.1, 2, 1); // buckle
+      helmetFace(aim, facing);
+      // crest: a red brush across the top
+      const fl = Math.sin(time * 9) * 0.3;
+      ctx.fillStyle = '#c4222c';
+      ctx.beginPath(); ctx.ellipse(0, -R - 1.6, 6.2, 4 + fl, 0, Math.PI, TAU); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#7e1018'; ctx.lineWidth = 0.4;
+      for (let k = -2; k <= 2; k++) { ctx.beginPath(); ctx.moveTo(k * 1.6, -R - 1.8); ctx.lineTo(k * 2.4, -R - 4.6 - fl + Math.abs(k) * 0.9); ctx.stroke(); }
+      // brass helmet with a brow ridge and neck flare
+      helmetDome('#f6dc8a', '#9c7428');
+      ctx.fillStyle = '#b88d36';
+      ctx.beginPath(); ctx.moveTo(-facing * (R + 0.2), -3.4); ctx.lineTo(-facing * (R + 2.6), -0.6); ctx.lineTo(-facing * (R - 1), -1); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#d9b04a'; ctx.fillRect(-R - 0.6, -3.6, (R + 0.6) * 2, 1.1);
+      ctx.fillStyle = '#7a5a20'; ctx.fillRect(-R - 0.3, -2.6, (R + 0.3) * 2, 0.4);
+      helmetEyes(aim, facing);
+      // cheek guard on the near side, and a stern brow
+      ctx.fillStyle = '#c9a048';
+      ctx.beginPath(); ctx.moveTo(facing * 4.2, -2.6); ctx.lineTo(facing * 6.4, -2.6); ctx.lineTo(facing * 6, 2); ctx.lineTo(facing * 4.6, 2.4); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#2a1a10'; ctx.lineWidth = 0.6;
+      ctx.beginPath(); ctx.moveTo(facing * 1.5 - 3.2, -2.3); ctx.lineTo(facing * 1.5 + 3, -2.3); ctx.stroke();
+    } else if (skin === 3) {
+      // belt
+      ctx.fillStyle = '#4a3020'; ctx.fillRect(-R, 3.4, R * 2, 1.4);
+      ctx.fillStyle = '#c9a048'; ctx.fillRect(-0.8, 3.3, 1.6, 1.6);
+      helmetFace(aim, facing);
+      // horns curving up and out from both sides of the helmet
+      for (const sgn of [-1, 1]) {
+        ctx.fillStyle = '#efe6cf'; ctx.strokeStyle = '#a89a78'; ctx.lineWidth = 0.4;
+        ctx.beginPath();
+        ctx.moveTo(sgn * (R - 1.5), -6.2);
+        ctx.quadraticCurveTo(sgn * (R + 3.5), -6.5, sgn * (R + 4), -12.5);
+        ctx.quadraticCurveTo(sgn * (R + 1.5), -8.4, sgn * (R - 1.2), -3.6);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+      // iron helmet with bronze bands
+      helmetDome('#b9c0c8', '#4f565e');
+      ctx.fillStyle = '#b8873a'; ctx.fillRect(-R - 0.6, -3.5, (R + 0.6) * 2, 1.2);
+      ctx.fillRect(-0.6, -R - 3, 1.2, R - 0.5);
+      helmetEyes(aim, facing);
+      // big braided beard
+      const f = facing, bx = f * 1.5;
+      ctx.fillStyle = '#d27a2a';
+      ctx.beginPath();
+      ctx.moveTo(bx - 4.6, -0.2); ctx.quadraticCurveTo(bx - 5, 4.5, bx - 1, 6);
+      ctx.lineTo(bx + f * 0.6, 9.5); ctx.lineTo(bx + 1.6, 6);
+      ctx.quadraticCurveTo(bx + 5.2, 4.5, bx + 4.6, -0.2);
+      ctx.quadraticCurveTo(bx, 2.2, bx - 4.6, -0.2);
+      ctx.closePath(); ctx.fill();
+      ctx.fillStyle = '#e8c15a'; ctx.fillRect(bx + f * 0.6 - 0.9, 7, 1.8, 0.9); // bead on the braid
+      ctx.strokeStyle = '#a85a1a'; ctx.lineWidth = 1; ctx.lineCap = 'round'; // moustache
+      ctx.beginPath(); ctx.moveTo(bx - 3.4, 1.4); ctx.quadraticCurveTo(bx, -0.2, bx + 3.4, 1.4); ctx.stroke();
+      // nose guard
+      ctx.fillStyle = '#7d858e'; ctx.fillRect(f * 1.5 - 0.5, -3.2, 1, 3.8);
     } else {
       // headband
       ctx.fillStyle = '#1b1b22';
