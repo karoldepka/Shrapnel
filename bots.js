@@ -35,6 +35,8 @@ const CALTROPS = WEAPONS.findIndex((w) => w.key === 'caltrops');
 const TELEPORT = WEAPONS.findIndex((w) => w.key === 'teleport');
 const BUBBLE = WEAPONS.findIndex((w) => w.key === 'bubble');
 const DEFLECT = WEAPONS.findIndex((w) => w.key === 'deflector');
+const SCUTUM = WEAPONS.findIndex((w) => w.key === 'scutum');
+const BERSERK = WEAPONS.findIndex((w) => w.key === 'berserk');
 const LANCE = WEAPONS.findIndex((w) => w.key === 'lance');
 // steel (which stops railgun slugs and drills) between two points
 function steelBetween(T, x0, y0, x1, y1) {
@@ -98,6 +100,12 @@ module.exports = function createBots(api) {
   const humans = () => [...api.players.values()].filter((p) => !p.bot && p.joined).length;
   // ready to fire and not switched off in the match settings
   const cdReady = (p, wi) => !api.weaponOff(wi) && api.now() - (p.lastFire[wi] || 0) > WEAPONS[wi].cooldown * 1000;
+
+  // the held shield a bot raises: centurions prefer the scutum; -1 if both are switched off
+  function shieldOf(p) {
+    const order = p.skin === 2 ? [SCUTUM, DEFLECT] : [DEFLECT, SCUTUM];
+    return order.find((wi) => wi >= 0 && !api.weaponOff(wi)) ?? -1;
+  }
 
   function makeBot() {
     const used = new Set([...api.players.values()].map((p) => p.name));
@@ -346,11 +354,13 @@ module.exports = function createBots(api) {
     p.flameOn = false;
     p.defOn = false;
     // shields: a bubble when hurt in a fight; the deflector raised at a shot coming straight at us
+    // berserker rage: when a fight is close and going badly
+    if (p.hp < 65 && tgt && tgt.alive && Math.hypot(tgt.x - b.x, tgt.y - b.y) < 400 && cdReady(p, BERSERK) && Math.random() < dt * 1.5) api.fire(p, { w: BERSERK, a: 0, p: 1, x: b.x, y: b.y });
     if (p.hp < 45 && tgt && tgt.alive && Math.hypot(tgt.x - b.x, tgt.y - b.y) < 420 && cdReady(p, BUBBLE) && Math.random() < dt * D.shield * 4) api.fire(p, { w: BUBBLE, a: 0, p: 1, x: b.x, y: b.y });
     ai.scanT = (ai.scanT || 0) - dt;
     if (ai.scanT <= 0 && !(ai.shieldT > 0)) {
       ai.scanT = 0.1;
-      if ((p.defEnergy ?? 1) > 0.3 && !(p.bubbleUntil > api.now()) && !api.weaponOff(DEFLECT)) {
+      if ((p.defEnergy ?? 1) > 0.3 && !(p.bubbleUntil > api.now()) && shieldOf(p) >= 0) {
         for (const q of api.projectiles()) {
           if (q.owner === p.id || q.stuck || q.att || q.dead || q.pulling) continue;
           const dx = b.x - q.x, dy = b.y - q.y, d = Math.hypot(dx, dy), sp = Math.hypot(q.vx, q.vy);
@@ -364,8 +374,9 @@ module.exports = function createBots(api) {
       ai.shieldT -= dt;
       const q = ai.threat;
       if (q && !q.dead) p.aim = Math.atan2(q.y - b.y, q.x - b.x);
-      p.weapon = DEFLECT; p.laserOn = false;
-      p.defOn = (p.defEnergy ?? 1) > 0.02;
+      p.weapon = shieldOf(p); p.laserOn = false;
+      p.defOn = p.weapon >= 0 && (p.defEnergy ?? 1) > 0.02;
+      if (p.weapon < 0) p.weapon = 0;
     } else if (ai.pending && ai.pending.w === LASER) {
       // continuous laser: sweep the beam over the target with a drifting aim error
       const pend = ai.pending;

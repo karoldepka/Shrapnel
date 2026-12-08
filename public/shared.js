@@ -76,6 +76,10 @@
     // held: a curved shield in front of you, turned with the mouse. Sends shots back the way you aim
     // (they become yours) and blocks blasts, beams and slugs from that side. Drains energy (full = `duration` s)
     { key: 'deflector', name: 'Deflector', short: 'Deflect', charge: false, hold: true, cooldown: 0, duration: 3.5, recharge: 5, arc: 1.05, radius: 20, cost: 0.06 },
+    // the same as the Deflector (shares its energy), but a Roman scutum: red, curved, with a brass boss
+    // Berserker: for `dur` s you heal `regen` HP/s and your damage grows by `rage` (5%) every second
+    { key: 'berserk', name: 'Berserker', short: 'Berserk', charge: false, cooldown: 25, dur: 10, regen: 5, rage: 0.05 },
+    { key: 'scutum', name: 'Centurion Shield', short: 'Scutum', charge: false, hold: true, cooldown: 0, duration: 3.5, recharge: 5, arc: 1.05, radius: 20, cost: 0.06 },
     // Hussar charge: lower the lance and rush forward for `dur` s at `speed`; everyone the lance or your body
     // touches on the way takes `damage` (once each per charge) and is thrown aside
     { key: 'lance', name: 'Hussar Charge', short: 'Lance', charge: false, cooldown: 5, dur: 0.85, speed: 540, damage: 60, reach: 17, knock: 430 },

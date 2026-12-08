@@ -88,6 +88,8 @@
     ricochet: 'Bolt that bounces off walls up to 5 times.', hopper: 'Hops along the ground, popping at every bounce.',
     caltrops: 'Spikes that hurt whoever steps on them.', bubble: '4 s bubble: swallows shots, cuts other damage 80%.',
     deflector: 'Hold: shield toward the mouse sends shots back.',
+    scutum: 'Hold: a Roman shield toward the mouse sends shots back.',
+    berserk: '10 s rage: +5 HP/s, +5% damage a second; damage kept till next kill.',
     lance: 'Lower the lance and charge: 60 damage to everyone in your way.',
   };
   // random events (the server starts them; see server.js)
@@ -540,6 +542,8 @@
     // a short bugle call over drumming hooves
     charge(x, y) { const v = volAt(x, y); [392, 523, 659, 784].forEach((f, i) => bell(v * 0.09, f, i === 3 ? 0.5 : 0.16, i * 0.09, METAL)); for (let i = 0; i < 5; i++) thump(v * 0.25, 120, 60, 0.08, i * 0.11); },
     lanceHit(x, y) { const v = volAt(x, y); thump(v * 0.7, 180, 45, 0.22); bell(v * 0.12, 330, 0.35, 0, METAL); noise(v * 0.4, 0.12, 'bandpass', 1800, 600, 1.5); },
+    // a deep growl rising into a shout
+    roar(x, y) { const v = volAt(x, y); thump(v * 0.6, 90, 55, 0.5); noise(v * 0.5, 0.7, 'bandpass', 180, 520, 3); noise(v * 0.25, 0.5, 'bandpass', 600, 1400, 4, 0.15); },
     armor(x, y) { const v = volAt(x, y); bell(v * 0.15, 660, 0.5, 0, METAL); noise(v * 0.25, 0.15, 'bandpass', 1200, 2400, 2); },
     // hit marker: a short dry tick, brighter for big hits, a deeper knock on a kill
     hitmark(d, kill) {
@@ -913,7 +917,7 @@
       return;
     }
     if (w.hold) { // deflector: up while the button is held
-      if ((me.defEnergy ?? 1) > 0.1) { me.shielding = true; net({ t: 'shield', on: 1 }); sfx.shieldUp(me.x, me.y); }
+      if ((me.defEnergy ?? 1) > 0.1) { me.shielding = true; net({ t: 'shield', on: 1, w: me.weapon }); sfx.shieldUp(me.x, me.y); }
       return;
     }
     if (w.stream) { if ((me.fuel ?? 1) > 0.05) { me.flaming = true; net({ t: 'flame', on: 1 }); } return; }
@@ -1020,7 +1024,7 @@
       case 'spawn':
         me.x = m.x; me.y = m.y; me.vx = 0; me.vy = 0;
         me.alive = true; me.hp = C.MAX_HP; me.drownSent = false; me.jetFuel = 1; me.jetting = false;
-        me.charging = false; me.charge = 0; me.lanceT = 0;
+        me.charging = false; me.charge = 0; me.lanceT = 0; me.bz = 0; me.bd = 0;
         resetRope();
         cam.x = me.x - W / zoom / 2; cam.y = me.y - H / zoom / 2;
         for (let i = 0; i < 24; i++) {
@@ -1197,6 +1201,7 @@
         me.defEnergy = p.se ?? 1;
         if (me.shielding && p.se <= 0) stopLaser();
         me.bubble = p.sb || 0;
+        me.bz = p.bz || 0; me.bd = p.bd || 0;
         if (!p.al && me.alive && time - me.deadAt > 0.5) { /* server says dead; kill msg will follow */ }
         continue;
       }
@@ -1207,7 +1212,7 @@
       r.name = p.n; r.color = p.c; r.skin = p.sk || 0; r.alive = !!p.al; r.hp = p.hp;
       r.tx = p.x; r.ty = p.y; r.tvx = p.vx; r.tvy = p.vy; r.t = nowT;
       r.aim = p.a; r.weapon = p.w; r.charge = p.ch; r.facing = p.f; r.rope = p.r; r.kills = p.k; r.deaths = p.d; r.beam = p.lz; r.gems = p.gm || 0; r.flaming = !!p.fl; r.jet = !!p.jt; r.burning = !!p.bn;
-      r.team = p.tm ?? -1; r.armor = p.am || 0; r.bot = !!p.b; r.pw = p.pw || 0; r.bubble = p.sb || 0; r.def = !!p.sd; r.lance = p.ln || 0;
+      r.team = p.tm ?? -1; r.armor = p.am || 0; r.bot = !!p.b; r.pw = p.pw || 0; r.bubble = p.sb || 0; r.def = !!p.sd; r.lance = p.ln || 0; r.bz = p.bz || 0; r.bd = p.bd || 0;
       if (wasDead && r.alive) { r.x = p.x; r.y = p.y; }
     }
     for (const id of remotes.keys()) if (!seen.has(id)) remotes.delete(id);
@@ -1364,6 +1369,16 @@
         for (let i = 0; i < 14; i++) particles.push({ type: 'debris', x: m.x + rand(-6, 6), y: m.y - 8, vx: rand(-160, 160), vy: rand(-260, -60), life: rand(0.6, 1.2), max: 1.2, size: rand(1.5, 3), grav: 1, color: '#59626e' });
         if (m.id === myId) particles.push({ type: 'text', x: m.x, y: m.y - 30, vx: 0, vy: -35, life: 1.6, max: 1.6, text: 'SENTRY DOWN', color: '#ffd59a', grav: 0, big: true });
         break;
+      case 'ragespent': // our kill used up the kept Berserker bonus
+        particles.push({ type: 'text', x: m.x, y: m.y - 30, vx: 0, vy: -35, life: 1.4, max: 1.4, text: 'RAGE SPENT', color: '#ff8a7a', grav: 0, big: true });
+        break;
+      case 'berserk': {
+        sfx.roar(m.x, m.y);
+        for (let i = 0; i < 24; i++) { const a = Math.random() * TAU, sp = rand(60, 200); particles.push({ type: 'spark', x: m.x, y: m.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: rand(0.3, 0.6), max: 0.6, size: rand(1.4, 2.4), grav: 0.3, color: i % 3 ? '#ff3b30' : '#ffb0a0' }); }
+        particles.push({ type: 'text', x: m.x, y: m.y - 26, vx: 0, vy: -40, life: 1.3, max: 1.3, text: 'BERSERK!', color: '#ff3b30', grav: 0, big: m.id === myId });
+        if (m.id === myId) shake = Math.max(shake, 4);
+        break;
+      }
       case 'bubble': {
         sfx.bubble(m.x, m.y);
         for (let i = 0; i < 18; i++) { const a = (i / 18) * TAU; particles.push({ type: 'spark', x: m.x + Math.cos(a) * 8, y: m.y + Math.sin(a) * 8, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, life: 0.3, max: 0.3, size: 1.5, grav: 0, color: '#9fe4ff' }); }
@@ -2068,6 +2083,7 @@
   }
 
   function drawWeapon(wi, aim, facing) {
+    if (wi < 0) return; // nothing in hand (the raised scutum is drawn on its own)
     ctx.save();
     ctx.rotate(aim);
     if (Math.cos(aim) < 0) ctx.scale(1, -1);
@@ -2156,6 +2172,19 @@
       ctx.fillStyle = '#4a5468'; ctx.fillRect(0, -1.2, 9, 2.4);
       ctx.strokeStyle = '#ffd66b'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
       ctx.beginPath(); ctx.arc(4, 0, 9, -0.9, 0.9); ctx.stroke(); ctx.lineCap = 'butt';
+    } else if (key === 'berserk') { // weapon-bar icon: a bear's face (in game it is worn as a mask, see drawBearMask)
+      ctx.fillStyle = '#5a3a22';
+      ctx.beginPath(); ctx.arc(4, -5, 2.3, 0, TAU); ctx.arc(12, -5, 2.3, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#7a5232'; ctx.beginPath(); ctx.arc(8, 0, 5.6, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#b08458'; ctx.beginPath(); ctx.ellipse(8, 2.2, 2.8, 2, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#1a1010'; ctx.beginPath(); ctx.ellipse(8, 1.2, 1.2, 0.8, 0, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#ff2a1a'; ctx.fillRect(5.2, -2, 1.4, 1.2); ctx.fillRect(9.4, -2, 1.4, 1.2);
+    } else if (key === 'scutum') { // a small curved scutum on a handle
+      ctx.fillStyle = '#4a3a2a'; ctx.fillRect(0, -1, 6, 2);
+      ctx.fillStyle = '#b3202a';
+      ctx.beginPath(); ctx.arc(-3, 0, 14, -0.62, 0.62); ctx.arc(-3, 0, 10.5, 0.62, -0.62, true); ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = '#e2b54a'; ctx.lineWidth = 0.8; ctx.stroke();
+      ctx.fillStyle = '#f0cf6a'; ctx.beginPath(); ctx.arc(11.6, 0, 1.9, 0, TAU); ctx.fill();
     } else if (key === 'lance') { // long wooden lance couched under the arm: grip, guard, two-tailed pennant, steel point
       ctx.translate(0, 2.5);
       const fl = Math.sin(time * 16) * 0.8, fl2 = Math.sin(time * 16 + 1.3) * 0.8;
@@ -2265,6 +2294,40 @@
     ctx.fillStyle = '#c3c8cf'; ctx.beginPath(); ctx.arc(sx, sy, 1.6, 0, TAU); ctx.fill();
   }
 
+  // Berserker: a bear's head worn as a mask, snout forward, the pelt hanging down the back.
+  // The wearer's eyes look out of it (and blink red while raging).
+  function drawBearMask(aim, facing) {
+    const f = facing;
+    // pelt down the back
+    ctx.fillStyle = '#5a3a22';
+    ctx.beginPath(); ctx.moveTo(-f * 1, -9); ctx.quadraticCurveTo(-f * 10, -7, -f * 9.5, 1); ctx.quadraticCurveTo(-f * 8, 5, -f * 4.5, 4); ctx.lineTo(-f * 3, -2); ctx.closePath(); ctx.fill();
+    // ears
+    for (const ex of [-3.8, 1.6]) {
+      ctx.fillStyle = '#5a3a22'; ctx.beginPath(); ctx.arc(f * ex, -9.2, 2.3, 0, TAU); ctx.fill();
+      ctx.fillStyle = '#8a5a3a'; ctx.beginPath(); ctx.arc(f * ex, -9.2, 1.1, 0, TAU); ctx.fill();
+    }
+    // skull and brow
+    const g = ctx.createLinearGradient(0, -10, 0, -1);
+    g.addColorStop(0, '#8a5e38'); g.addColorStop(1, '#5e3e24');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.ellipse(0, -4.2, R + 0.9, 5.4, 0, Math.PI * 0.92, Math.PI * 2.08); ctx.closePath(); ctx.fill();
+    // snout with a dark nose
+    ctx.fillStyle = '#7a5232'; ctx.beginPath(); ctx.ellipse(f * 6.2, -2.6, 4.2, 2.5, f * 0.12, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#b08458'; ctx.beginPath(); ctx.ellipse(f * 7.6, -2.2, 2.4, 1.4, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#1a1010'; ctx.beginPath(); ctx.ellipse(f * 10, -3, 1.3, 1, 0, 0, TAU); ctx.fill();
+    // fangs along the upper jaw
+    ctx.fillStyle = '#f2ecdc';
+    for (const tx of [4.2, 6.4, 8.4]) { ctx.beginPath(); ctx.moveTo(f * (tx - 0.7), -0.6); ctx.lineTo(f * tx, 1.3); ctx.lineTo(f * (tx + 0.7), -0.6); ctx.closePath(); ctx.fill(); }
+    // fur texture
+    ctx.strokeStyle = 'rgba(40,24,12,0.55)'; ctx.lineWidth = 0.4;
+    for (const [x0, y0] of [[-4, -7], [-1.5, -8.2], [1.2, -8], [-5.6, -4.6], [3.4, -6.6]]) { ctx.beginPath(); ctx.moveTo(f * x0, y0); ctx.lineTo(f * (x0 - 0.8), y0 + 1.4); ctx.stroke(); }
+    // eye holes with the wearer's eyes
+    ctx.fillStyle = '#1e120a'; ctx.beginPath(); ctx.ellipse(f * 1.4, -4.4, 3.6, 1.6, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#e8dcc8'; ctx.fillRect(f * 1.4 - 2.8, -5.3, 2.3, 1.8); ctx.fillRect(f * 1.4 + 0.5, -5.3, 2.3, 1.8);
+    const ex = Math.cos(aim) * 0.4, ey = Math.sin(aim) * 0.2;
+    drawEyes(f * 1.4 - 2.4 + ex, f * 1.4 + 0.9 + ex, -5.1 + ey, 1.5, 1.4);
+  }
+
   // a metal helmet dome over the top half of the head
   function helmetDome(light, dark) {
     const hg = ctx.createLinearGradient(-R, -R - 2, R, -2);
@@ -2280,16 +2343,35 @@
   }
   function helmetEyes(aim, facing) {
     const ex = Math.cos(aim) * 1.1, ey = Math.sin(aim) * 0.6;
-    ctx.fillStyle = '#111';
-    ctx.fillRect(facing * 1.5 - 3 + ex, -1.6 + ey, 1.5, 1.6);
-    ctx.fillRect(facing * 1.5 + 1.3 + ex, -1.6 + ey, 1.5, 1.6);
+    drawEyes(facing * 1.5 - 3 + ex, facing * 1.5 + 1.3 + ex, -1.6 + ey, 1.5, 1.6);
+  }
+  // Berserker: the eyes blink red while raging (2), and glow steady red while the bonus is kept (1)
+  let rageEyes = 0, hideEyes = false; // hideEyes: the face's own eyes are under the bear mask
+  function drawEyes(x1, x2, y, w, h) {
+    if (hideEyes) return;
+    const red = rageEyes === 2 ? Math.floor(time * 7) % 2 === 0 : rageEyes === 1;
+    if (red) {
+      ctx.fillStyle = 'rgba(255,40,30,0.45)';
+      ctx.beginPath(); ctx.arc(x1 + w / 2, y + h / 2, 2.4, 0, TAU); ctx.arc(x2 + w / 2, y + h / 2, 2.4, 0, TAU); ctx.fill();
+    }
+    ctx.fillStyle = red ? '#ff2a1a' : '#111';
+    ctx.fillRect(x1, y, w, h);
+    ctx.fillRect(x2, y, w, h);
   }
 
   // skin: 0 = ninja, 1 = winged hussar, 2 = roman centurion, 3 = viking
   const SKIN_FEET = ['#1b1b22', '#e0b030', '#8a5a2b', '#5a3c24'];
-  function drawNinja(x, y, color, aim, facing, weapon, charge, walkPhase, vx, skin) {
+  function drawNinja(x, y, color, aim, facing, weapon, charge, walkPhase, vx, skin, rage) {
     ctx.save();
     ctx.translate(x, y);
+    rageEyes = rage | 0;
+    const berserkHeld = weapon === BERSERK_W, bear = berserkHeld || rage === 2;
+    hideEyes = bear;
+    if (rage === 2) { // a pulsing red haze around a raging berserker
+      const g = ctx.createRadialGradient(0, 0, R * 0.6, 0, 0, R * 2.4);
+      g.addColorStop(0, `rgba(255,40,30,${0.25 + 0.15 * Math.sin(time * 9)})`); g.addColorStop(1, 'rgba(255,40,30,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, R * 2.4, 0, TAU); ctx.fill();
+    }
     skin = skin | 0;
     if (skin === 1) drawHussarWings(facing, vx);
     else if (skin === 2) drawCenturionCape(facing, vx);
@@ -2410,11 +2492,12 @@
       ctx.fillStyle = '#f2cfa5';
       ctx.beginPath(); ctx.ellipse(facing * 1.5, -1.2, 5.2, 2.2, 0, 0, TAU); ctx.fill();
       const ex = Math.cos(aim) * 1.1, ey = Math.sin(aim) * 0.8;
-      ctx.fillStyle = '#111';
-      ctx.fillRect(facing * 1.5 - 3 + ex, -2 + ey, 1.6, 1.8);
-      ctx.fillRect(facing * 1.5 + 1.2 + ex, -2 + ey, 1.6, 1.8);
+      drawEyes(facing * 1.5 - 3 + ex, facing * 1.5 + 1.2 + ex, -2 + ey, 1.6, 1.8);
     }
-    drawWeapon(weapon, aim, facing);
+    // Berserker: the bear mask is worn while it is selected and all through the rage; nothing in hand
+    hideEyes = false;
+    if (bear) drawBearMask(aim, facing);
+    if (!berserkHeld) drawWeapon(weapon, aim, facing);
     // charge meter
     if (charge > 0) {
       const n = Math.ceil(charge * 10);
@@ -2504,6 +2587,39 @@
     for (let k = 0; k < 3; k++) { const a = time * 1.3 + (k * TAU) / 3; ctx.beginPath(); ctx.ellipse(x, y, Rb, Math.abs(Math.cos(a)) * Rb, 0, 0, TAU); ctx.stroke(); }
     ctx.restore();
   }
+  // Centurion Shield: a tall curved scutum held out on the aim side, over the same arc the deflector covers.
+  // Red with a brass rim, a brass boss in the middle and gold thunderbolt wings; it flashes as energy runs out.
+  function drawScutum(x, y, aim, energy) {
+    const w = WEAPONS[DEFLECT_W], a = w.arc * 0.95, r0 = w.radius - 4.5, r1 = w.radius;
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(aim);
+    if (energy < 0.2) ctx.globalAlpha = 0.55 + 0.45 * Math.abs(Math.sin(time * 18));
+    const g = ctx.createLinearGradient(0, -r1, 0, r1);
+    g.addColorStop(0, '#8e1820'); g.addColorStop(0.5, '#d0303a'); g.addColorStop(1, '#8e1820');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(0, 0, r1, -a, a); ctx.arc(0, 0, r0, a, -a, true); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = '#e2b54a'; ctx.lineWidth = 1.1; ctx.stroke();
+    const rm = (r0 + r1) / 2;
+    // gold wings and thunderbolts on both halves
+    ctx.strokeStyle = '#f0cf6a'; ctx.lineWidth = 0.7;
+    for (const sg of [-1, 1]) {
+      ctx.beginPath(); ctx.arc(0, 0, rm + 1.2, sg * 0.22, sg * 0.75, sg < 0); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, rm - 1.2, sg * 0.22, sg * 0.6, sg < 0); ctx.stroke();
+      const za = sg * 0.45; // zig-zag bolt
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(za - sg * 0.1) * (r0 + 0.8), Math.sin(za - sg * 0.1) * (r0 + 0.8));
+      ctx.lineTo(Math.cos(za + sg * 0.05) * rm, Math.sin(za + sg * 0.05) * rm);
+      ctx.lineTo(Math.cos(za) * rm, Math.sin(za) * rm);
+      ctx.lineTo(Math.cos(za + sg * 0.12) * (r1 - 0.8), Math.sin(za + sg * 0.12) * (r1 - 0.8));
+      ctx.stroke();
+    }
+    // brass boss (umbo) bulging out of the middle
+    ctx.fillStyle = '#c99a3a'; ctx.beginPath(); ctx.ellipse(rm + 0.6, 0, 3.4, 3.8, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = '#f6dc8a'; ctx.beginPath(); ctx.ellipse(rm + 1.2, -0.8, 1.5, 1.7, 0, 0, TAU); ctx.fill();
+    ctx.restore();
+  }
+  const BERSERK_W = WEAPONS.findIndex((w) => w.key === 'berserk');
+  const holdingScutum = (wi) => WEAPONS[wi] && WEAPONS[wi].key === 'scutum';
   // Deflector: a bright curved plate on the aim side
   function drawDeflector(x, y, aim) {
     const w = WEAPONS[DEFLECT_W];
@@ -3064,10 +3180,10 @@
       if (r.weapon === SNIPER && r.x > camX - 50 && r.x < camX + vw + 50 && r.y > camY - 50 && r.y < camY + vh + 50) drawSight(r.x, r.y, r.aim, false);
       if (r.pw) drawPowerAura(r.x, r.y, r.pw, r.tvx || 0);
       if (r.bubble) drawBubble(r.x, r.y, r.bubble);
-      if (r.def) drawDeflector(r.x, r.y, r.aim);
+      if (r.def) { if (holdingScutum(r.weapon)) drawScutum(r.x, r.y, r.aim, 1); else drawDeflector(r.x, r.y, r.aim); }
       if (r.pw === 'gh') ctx.globalAlpha = 0.1 + 0.05 * Math.sin(time * 6);
       if (r.lance) lanceDust(r.x, r.y, r.lance);
-      drawNinja(r.x, r.y, r.color, r.lance ? lanceAim(r.lance) : r.aim, r.lance || r.facing, r.lance ? LANCE_W : r.weapon, r.charge, r.walkPhase, r.tvx, r.skin);
+      drawNinja(r.x, r.y, r.color, r.lance ? lanceAim(r.lance) : r.aim, r.lance || r.facing, r.lance ? LANCE_W : r.def && holdingScutum(r.weapon) ? -1 : r.weapon, r.charge, r.walkPhase, r.tvx, r.skin, r.bz > 0 ? 2 : r.bd > 0 ? 1 : 0);
       ctx.globalAlpha = 1;
       if (r.pw !== 'gh') drawTag(r.x, r.y, r.name, r.color, r.hp, r.armor, r.gems);
       if (r.id === leaderId && r.pw !== 'gh') drawCrown(r.x, r.y);
@@ -3076,11 +3192,11 @@
       if (me.weapon === SNIPER) drawSight(me.x, me.y, me.aim, true);
       if (me.pw) drawPowerAura(me.x, me.y, me.pw, me.vx);
       if (me.bubble) drawBubble(me.x, me.y, me.bubble);
-      if (me.shielding && (me.defEnergy ?? 1) > 0) drawDeflector(me.x, me.y, me.aim);
+      if (me.shielding && (me.defEnergy ?? 1) > 0) { if (holdingScutum(me.weapon)) drawScutum(me.x, me.y, me.aim, me.defEnergy ?? 1); else drawDeflector(me.x, me.y, me.aim); }
       if (me.pw === 'gh') ctx.globalAlpha = 0.45;
       const lancing = me.lanceT > 0;
       if (lancing) lanceDust(me.x, me.y, me.lanceDir);
-      drawNinja(me.x, me.y, me.color, lancing ? lanceAim(me.lanceDir) : me.aim, me.facing, lancing ? LANCE_W : me.weapon, me.charging ? me.charge : 0, me.walkPhase, me.vx, me.skin);
+      drawNinja(me.x, me.y, me.color, lancing ? lanceAim(me.lanceDir) : me.aim, me.facing, lancing ? LANCE_W : me.shielding && holdingScutum(me.weapon) ? -1 : me.weapon, me.charging ? me.charge : 0, me.walkPhase, me.vx, me.skin, me.bz > 0 ? 2 : me.bd > 0 ? 1 : 0);
       if (myId === leaderId) drawCrown(me.x, me.y);
       drawNearbyTip();
       ctx.globalAlpha = 1;
@@ -3255,6 +3371,7 @@
       if (WEAPONS[i].continuous) bar(me.laserEnergy, me.laserEnergy < 0.1 ? '#ff5b4a' : '#5ff0ff');
       if (WEAPONS[i].hold) bar(me.defEnergy ?? 1, (me.defEnergy ?? 1) < 0.1 ? '#ff5b4a' : '#ffd66b');
       if (WEAPONS[i].key === 'bubble' && me.bubble) bar(me.bubble / WEAPONS[i].dur, '#9fe4ff');
+      if (WEAPONS[i].key === 'berserk' && me.bz) bar(me.bz / WEAPONS[i].dur, '#ff3b30');
       const cdf = WEAPONS[i].cooldown ? me.cd[i] / WEAPONS[i].cooldown : 0;
       if (cdf > 0) { ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(bx, by + SH * (1 - cdf), SW, SH * cdf); }
     }
@@ -3275,6 +3392,20 @@
       ctx.beginPath(); ctx.moveTo(cxw - (d * len) / 2, wy + 11); ctx.lineTo(cxw + (d * len) / 2, wy + 11); ctx.lineTo(cxw + (d * len) / 2 - d * 6, wy + 6); ctx.moveTo(cxw + (d * len) / 2, wy + 11); ctx.lineTo(cxw + (d * len) / 2 - d * 6, wy + 16); ctx.stroke();
       ctx.fillStyle = '#9a92b0'; ctx.font = '9px system-ui, sans-serif'; ctx.textAlign = 'left';
       ctx.fillText('wind', 20, wy + 14);
+    }
+    // bonus stats: everything currently boosting you (Berserker, Overdrive)
+    if (me.alive && (me.bz > 0 || me.bd > 0 || me.pw === 'od')) {
+      const py0 = (windNow ? 162 : 136) + (me.pw && POWER_INFO[me.pw] ? 40 : 0);
+      const dmg = Math.round(((1 + (me.bd || 0) / 100) * (me.pw === 'od' ? 2 : 1) - 1) * 100);
+      const parts = [];
+      if (me.bz > 0) parts.push(`+${WEAPONS[BERSERK_W].regen} HP/s`);
+      parts.push(`+${dmg}% damage`);
+      ctx.fillStyle = 'rgba(12,10,26,0.7)'; roundRect(12, py0, 228, 34, 8); ctx.fill();
+      if (me.bz <= 0 && me.bd > 0) parts.push('until your next kill');
+      ctx.fillStyle = '#ff4a3a'; ctx.font = 'bold 12px system-ui, sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText(me.bz > 0 ? `BONUS STATS · Berserk ${Math.ceil(me.bz)}s` : me.bd > 0 ? 'BONUS STATS · Rage kept' : 'BONUS STATS', 126, py0 + 14);
+      ctx.fillStyle = '#ffd0c8'; ctx.font = '10px system-ui, sans-serif';
+      ctx.fillText(parts.join('   '), 126, py0 + 27);
     }
     if (me.alive && me.pw && POWER_INFO[me.pw]) { // active power-up with its timer
       const P = POWER_INFO[me.pw], py0 = windNow ? 162 : 136;

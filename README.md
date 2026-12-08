@@ -58,6 +58,8 @@ Open http://localhost:3000. Other players on your network join with the `network
 - **Caltrops**: a fan of spikes that settle on the ground and hurt whoever steps on them.
 - **Bubble shield**: a bubble around you for 4 s (15 s cooldown). It swallows every shot that reaches it and takes 80% off all other damage. It stays up when you switch to another weapon.
 - **Deflector**: hold the button to raise a curved shield on the side you aim at. Shots that hit it fly off the way you are aiming, a bit faster, and count as yours (a deflected guided missile follows your cursor). It also blocks blasts (80% less damage and much less knockback), laser beams, railgun slugs, tesla arcs and flames from that side. You can't fire while holding it, and it drains an energy bar (3.5 s full, recharges in 5 s; every deflection costs a little extra).
+- **Centurion Shield**: works exactly like the Deflector (and shares its energy), but you raise a red Roman scutum with a brass boss. Centurion bots prefer it.
+- **Berserker**: 10 s of rage. Your eyes blink red, you heal 5 HP per second and your damage grows by 5% every second (+50% at the end). When the rage ends you keep that extra damage (your eyes stay red) until your next kill or until you die. Your current bonuses show in a **Bonus stats** box on the left. 25 s cooldown.
 
 Around the map:
 

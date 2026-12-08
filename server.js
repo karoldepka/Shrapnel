@@ -772,7 +772,7 @@ function spawnPlayer(p) {
   p.lastHitBy = 0;
   p.spawnedAt = now();
   p.streak = 0;
-  p.bubbleUntil = 0; p.defOn = false; p.defEnergy = 1; p.lanceUntil = 0;
+  p.bubbleUntil = 0; p.defOn = false; p.defEnergy = 1; p.lanceUntil = 0; p.bersUntil = 0; p.bersKeep = 1;
   if (p.body) p.body.lanceT = 0;
   if (p.bot) { p.body = Phys.newBody(s.x, s.y); p.ai.pending = null; p.charge = 0; }
   send(p, { t: 'spawn', x: s.x, y: s.y });
@@ -787,6 +787,7 @@ function hurt(p, amount, attackerId, weapon) {
   const att = attackerId ? players.get(attackerId) : null;
   if (mode === 'ctf' && !cfg.ff && att && att !== p && att.team === p.team) return 0;
   if (att && att !== p && att.pw === 'od') amount *= 2; // Overdrive
+  if (att && att !== p) amount *= bonusStats(att).dmg; // Berserker rage
   if (event && event.k === 'frenzy') amount *= 1.5;
   if (bubbleOn(p)) amount *= 1 - WEAPONS[BUBBLE].absorb;
   if (mode === 'harvest' && cfg.shield && p.gems > 0) amount *= 1 - Math.min(0.6, (p.gems * cfg.shield) / 100);
@@ -827,6 +828,10 @@ function killPlayer(p, killerId, weapon) {
     killer.lastKillAt = t;
     killer.streak = (killer.streak || 0) + 1;
     multi = killer.multi; streak = killer.streak;
+    if (killer.bersKeep > 1 && !berserkOn(killer)) { // a kill after the rage uses up the kept bonus
+      killer.bersKeep = 1;
+      send(killer, { t: 'fx', k: 'ragespent', x: Math.round(killer.x), y: Math.round(killer.y) });
+    }
   }
   p.lastKilledBy = killer ? killer.id : 0;
   broadcast({ t: 'kill', k: killer ? killer.id : 0, v: p.id, w: weapon, m: multi, s: streak, fb, rv, ks });
@@ -957,7 +962,12 @@ function handleFire(p, msg) {
   const tx = isFinite(msg.mx) ? Number(msg.mx) : p.cursorX ?? ox, ty = isFinite(msg.my) ? Number(msg.my) : p.cursorY ?? oy;
   if (w.key === 'rail') { fireRail(p, w, sx, sy, dx, dy); return; }
   if (w.key === 'bubble') { p.bubbleUntil = t + w.dur * 1000; broadcast({ t: 'fx', k: 'bubble', id: p.id, x: Math.round(p.x), y: Math.round(p.y) }); return; }
-  if (w.key === 'deflector') return; // held: see the 'shield' message
+  if (w.hold) return; // deflector / scutum: held, see the 'shield' message
+  if (w.key === 'berserk') {
+    p.bersStart = t; p.bersUntil = t + w.dur * 1000;
+    broadcast({ t: 'fx', k: 'berserk', id: p.id, x: Math.round(p.x), y: Math.round(p.y) });
+    return;
+  }
   if (w.key === 'lance') { startLance(p, w, ang); return; }
   if (w.key === 'tesla') { fireTesla(p, w, sx, sy, ang); return; }
   if (w.key === 'teleport') { teleport(p, w, tx, ty); return; }
@@ -1160,7 +1170,8 @@ function gadgetFx() {
 
 // ---------------------------------------------------------------- shields
 // Bubble: a sphere around the player for a few seconds (swallows shots, soaks damage).
-// Deflector: held; an arc on the aim side that bounces shots back and blocks blasts/beams from that side.
+// Deflector (and the Centurion Shield, which works the same): held; an arc on the aim side that bounces
+// shots back and blocks blasts/beams from that side.
 const BUBBLE = WEAPONS.findIndex((w) => w.key === 'bubble');
 const DEFLECT = WEAPONS.findIndex((w) => w.key === 'deflector');
 const bubbleOn = (p) => p.alive && p.bubbleUntil > now();
@@ -1209,7 +1220,7 @@ function updateShields(dt) {
   const w = WEAPONS[DEFLECT];
   for (const p of players.values()) {
     if (p.defEnergy === undefined) p.defEnergy = 1;
-    if (!p.alive || p.weapon !== DEFLECT) p.defOn = false;
+    if (!p.alive || !(WEAPONS[p.weapon] && WEAPONS[p.weapon].hold)) p.defOn = false;
     if (p.defOn) {
       p.defIdle = 0;
       p.defEnergy = Math.max(0, p.defEnergy - dt / w.duration);
@@ -1468,6 +1479,35 @@ function updateHeat(dt) {
 }
 
 // health regeneration (if enabled) a few seconds after the last hit
+// ---------------------------------------------------------------- bonus stats
+// Temporary bonuses on a player: extra HP per second and a damage multiplier. So far they come from the
+// Berserker: +regen HP/s and +rage (5%) damage for every second it has been running. When the rage ends
+// the damage it built up is kept (bersKeep) until the player's next kill (or death).
+const BERSERK = WEAPONS.findIndex((w) => w.key === 'berserk');
+const berserkOn = (p) => p.alive && p.bersUntil > now();
+function bonusStats(p) {
+  const b = { regen: 0, dmg: 1 };
+  const keep = p.alive && p.bersKeep > 1 ? p.bersKeep : 1;
+  if (berserkOn(p)) {
+    const w = WEAPONS[BERSERK];
+    b.regen += w.regen;
+    b.dmg *= Math.max(keep, 1 + (w.rage * (now() - p.bersStart)) / 1000); // a new rage never drops below what is kept
+  } else b.dmg *= keep;
+  return b;
+}
+function updateBonuses(dt) {
+  const t = now(), w = WEAPONS[BERSERK];
+  for (const p of players.values()) {
+    if (!p.alive) continue;
+    if (p.bersUntil && t >= p.bersUntil) { // rage over: lock in the damage it built up
+      p.bersKeep = Math.max(p.bersKeep || 1, 1 + (w.rage * (p.bersUntil - p.bersStart)) / 1000);
+      p.bersUntil = 0;
+    }
+    const b = bonusStats(p);
+    if (b.regen && p.hp < C.MAX_HP) p.hp = Math.min(C.MAX_HP, p.hp + b.regen * dt);
+  }
+}
+
 function updateRegen(dt) {
   if (!cfg.regen) return;
   const t = now();
@@ -1754,7 +1794,7 @@ function snapshot() {
       x: r1(p.x), y: r1(p.y), vx: r1(p.vx), vy: r1(p.vy), a: r1(p.aim * 100) / 100, w: p.weapon,
       ch: Math.round(p.charge * 100) / 100, f: p.facing, r: p.alive ? p.rope : null, k: p.kills, d: p.deaths, b: p.bot ? 1 : 0, gm: p.gems, lz: p.alive ? p.beam : null, ht: heatInfo(p), fl: p.alive && p.flameOn ? 1 : 0, jt: p.alive && p.jet ? 1 : 0, fu: Math.round((p.fuel ?? 1) * 100) / 100, bn: p.alive && p.burnT > 0 ? 1 : 0, le: Math.round((p.laserEnergy ?? 1) * 100) / 100,
       tm: p.team, am: Math.round(p.armor || 0), st: p.streak || 0, cp: p.caps || 0, pw: p.alive && p.pw ? p.pw : 0, pt: p.pw ? Math.max(0, Math.round((p.pwUntil - now()) / 100) / 10) : 0,
-      sb: bubbleOn(p) ? Math.round((p.bubbleUntil - now()) / 100) / 10 : 0, sd: p.alive && p.defOn ? 1 : 0, ln: lanceOn(p) ? p.lanceDir : 0, se: Math.round((p.defEnergy ?? 1) * 100) / 100,
+      sb: bubbleOn(p) ? Math.round((p.bubbleUntil - now()) / 100) / 10 : 0, sd: p.alive && p.defOn ? 1 : 0, ln: lanceOn(p) ? p.lanceDir : 0, bz: berserkOn(p) ? Math.round((p.bersUntil - now()) / 100) / 10 : 0, bd: Math.round((bonusStats(p).dmg - 1) * 100), se: Math.round((p.defEnergy ?? 1) * 100) / 100,
     });
   }
   return {
@@ -1920,7 +1960,10 @@ wss.on('connection', (ws) => {
         break;
       case 'shield':
         if (!msg.on) p.defOn = false;
-        else if (p.alive && (p.defEnergy ?? 1) > 0.1 && !wOff[DEFLECT]) { p.weapon = DEFLECT; p.defOn = true; }
+        else {
+          const wi = WEAPONS[msg.w | 0] && WEAPONS[msg.w | 0].hold ? msg.w | 0 : DEFLECT; // which shield: deflector or scutum
+          if (p.alive && (p.defEnergy ?? 1) > 0.1 && !wOff[wi]) { p.weapon = wi; p.defOn = true; }
+        }
         break;
       case 'laser':
         if (!msg.on) p.laserOn = false;
@@ -2001,6 +2044,7 @@ setInterval(() => {
   updateEvents(dt);
   wind = windBase * (1 + 0.35 * Math.sin(t / 6000));
   updateRegen(dt);
+  updateBonuses(dt);
   gadgetFx();
   if (roundEndAt && t >= roundEndAt && !roundOverAt) finishRound(leader(), 'time');
   if (roundEndAt && !roundOverAt && !timeWarned && roundEndAt - t < 30000 && cfg.time >= 1) { timeWarned = true; broadcast({ t: 'near', time: 30 }); }
