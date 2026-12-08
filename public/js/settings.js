@@ -107,6 +107,7 @@ function buildCfgForm(el, values) {
   const rows = [];
   let lastGrp = 'Match';
   for (const st of SETTINGS) {
+    if (st.hidden) { let hv = null; inputs[st.key] = { get: () => hv, set: (v) => { hv = v; } }; continue; } // kept, not shown
     const grp = st.grp || (st.map && st.key !== 'mode' ? 'Map' : 'Match');
     if (grp !== lastGrp) {
       const h = document.createElement('div'); h.className = 'cfghead'; h.textContent = grp;
@@ -230,11 +231,13 @@ function applyMatchInfo(m) {
   roundEndAt = m.endsIn ? Date.now() + m.endsIn : 0;
 }
 const matchForm = buildCfgForm(document.getElementById('m_cfg'), {});
+// "Everyone gets my character": the settings carry your current build along
+function withMyBuild(c) { if (c.force === 2) c.fbuild = Object.assign({}, myBuild); return c; }
 function fillMatchForm() { matchForm.set(curCfg); }
 document.getElementById('m_apply').onclick = () => {
   const next = matchForm.get();
   if (SETTINGS.some((st) => st.map && next[st.key] !== curCfg[st.key]) && !confirm('This starts a new round on a new map. Continue?')) return;
-  net({ t: 'settings', cfg: next });
+  net({ t: 'settings', cfg: withMyBuild(next) });
   closeKeyCfg();
 };
 // restart the match on this map / move on to a new map, for everyone (also on keys, see ACTIONS)

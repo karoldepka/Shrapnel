@@ -95,7 +95,7 @@ function buildEditor(el, matchOff, onChange) {
   function changed() { saveBuild(); render(); if (onChange) onChange(); }
   function render() {
     const off = matchOff(), pool = buildPool(off), s = spare();
-    left.textContent = `Points left: ${s} of ${pool}`;
+    left.textContent = `Points left: ${s} of ${pool}` + (el.id === 'm_build' && curCfg.force ? ' · this match gives everyone the same character' : '');
     left.classList.toggle('bover', s < 0);
     for (const st of BUILD_STATS) {
       const r = rows[st.key], v = myBuild[st.key];
@@ -133,8 +133,9 @@ document.getElementById('m_buildapply').onclick = () => {
 };
 
 // at each spawn: the build (as the match allows it) sets your health, movement and weapons
+const forcedBuild = () => (curCfg.force === 1 ? defaultBuild() : curCfg.force === 2 && curCfg.fbuild ? curCfg.fbuild : null);
 function takeBuild() {
-  liveBuild = cleanBuild(myBuild, weaponsOff(curCfg));
+  liveBuild = cleanBuild(forcedBuild() || myBuild, weaponsOff(curCfg));
   me.mods = buildMods(liveBuild);
   me.maxHp = me.mods.maxHp;
   refreshWOff();

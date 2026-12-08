@@ -13,14 +13,38 @@ const canUse = (p, wi) => !wOff[wi] && !(p && p.wNo && p.wNo[wi]);
 // balanced default with a few points moved between stats, so they differ a little.
 function setBuild(p, src) {
   p.buildSrc = src && typeof src === 'object' ? src : null;
-  if (!p.buildSrc && p.bot) {
-    const b = S.defaultBuild(), st = S.BUILD_STATS;
-    for (let k = 0; k < 3; k++) { const a = st[(Math.random() * st.length) | 0].key, z = st[(Math.random() * st.length) | 0].key, n = Math.min(b[a], 1 + ((Math.random() * 3) | 0)); b[a] -= n; b[z] += n; }
-    p.buildSrc = b;
-  }
+  if (!p.buildSrc && p.bot) p.buildSrc = botBuild();
 }
+// Bots spend their points in different ways: a few character types, each with its own taste in stats and
+// in weapons (dropping some families for points), with a little randomness on top. Stats a bot's brain
+// relies on (walking, digging, the jetpack) never go below a few points; only the jetpacker drops the rope.
+const BOT_TYPES = [
+  { name: 'balanced', w: null, drop: [] },
+  { name: 'tank', w: { speed: 0.8, jet: 0.8, rope: 0.9, dig: 0.7, hp: 2.2, start: 1.6, regen: 1.6 }, drop: ['Utility', 'Energy'] },
+  { name: 'runner', w: { speed: 2, jet: 1.8, rope: 1.6, dig: 0.7, hp: 0.7, start: 0.8, regen: 0.6 }, drop: ['Shields', 'Utility'] },
+  { name: 'jetpacker', w: { speed: 1, jet: 3.2, rope: 0, dig: 0.8, hp: 1, start: 1, regen: 0.8 }, drop: ['Utility'] },
+  { name: 'mole', w: { speed: 0.9, jet: 0.7, rope: 0.9, dig: 2.6, hp: 1.2, start: 1, regen: 1 }, drop: ['Energy', 'Shields'] },
+  { name: 'bomber', w: { speed: 1, jet: 1, rope: 1, dig: 1, hp: 1.1, start: 1, regen: 1 }, drop: ['Guns', 'Energy'] },
+  { name: 'gunner', w: { speed: 1.2, jet: 1, rope: 1, dig: 0.9, hp: 1, start: 1, regen: 1 }, drop: ['Fire', 'Utility'] },
+];
+function botBuild() {
+  const T = BOT_TYPES[(Math.random() * BOT_TYPES.length) | 0], b = S.defaultBuild();
+  const drop = S.WEAPON_GROUPS.filter(([g]) => T.drop.includes(g)).flatMap(([, keys]) => keys);
+  b.woff = drop.join(',');
+  const pool = S.buildPool(wOff), spend = pool - S.buildCost(Object.assign({}, b, Object.fromEntries(S.BUILD_STATS.map((s) => [s.key, 0]))), wOff);
+  const w = T.w || Object.fromEntries(S.BUILD_STATS.map((s) => [s.key, 1]));
+  const ws = S.BUILD_STATS.map((s) => (w[s.key] || 0) * (T.w ? 0.8 + Math.random() * 0.4 : 1)), tot = ws.reduce((a, c) => a + c, 0);
+  let left = spend;
+  S.BUILD_STATS.forEach((s, i) => { b[s.key] = Math.floor((spend * ws[i]) / tot); left -= b[s.key]; });
+  for (const s of S.BUILD_STATS) if (left > 0 && w[s.key]) { b[s.key]++; left--; }
+  for (const k of ['speed', 'jet', 'dig']) while (b[k] < 5) { const rich = S.BUILD_STATS.reduce((m, s) => (b[s.key] > b[m.key] ? s : m)); b[rich.key]--; b[k]++; }
+  b.type = T.name;
+  return b;
+}
+// the build in force for p: their own, or the one the match forces on everybody
+const buildFor = (p) => (cfg.force === 1 ? null : cfg.force === 2 && cfg.fbuild ? cfg.fbuild : p.buildSrc);
 function applyBuild(p) {
-  p.build = S.cleanBuild(p.buildSrc, wOff);
+  p.build = S.cleanBuild(buildFor(p), wOff);
   p.mods = S.buildMods(p.build);
   p.wNo = S.buildOff(p.build);
   p.maxHp = p.mods.maxHp;

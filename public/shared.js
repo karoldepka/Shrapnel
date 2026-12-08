@@ -273,6 +273,10 @@
     { key: 'rain', label: 'Crystals from the sky (%)', def: 40, only: 'harvest', num: [0, 100], unit: '%', ch: [[0, 'None'], [40, 'Some'], [100, 'All']] },
     { key: 'shield', label: 'Shield % per crystal', def: 0, only: 'harvest', num: [0, 100], unit: '%', ch: [[0, 'Off'], [1, '1% per crystal'], [2, '2% per crystal'], [3, '3% per crystal']] },
     { key: 'ff', label: 'Friendly fire', def: 0, only: 'ctf', ch: [[0, 'Off'], [1, 'On']] },
+    // characters: everyone picks their own build, or the match forces one on everybody (bots too): the
+    // balanced default, or the build of the player who set it (sent along as `fbuild`)
+    { key: 'force', label: 'Characters', def: 0, ch: [[0, 'Everyone builds their own'], [1, 'Everyone balanced'], [2, 'Everyone gets my character']] },
+    { key: 'fbuild', label: 'Forced character', def: null, build: true, hidden: true, ch: [] },
     { key: 'regen', label: 'Health regen (HP/s)', def: 0, num: [0, 100], unit: ' HP/s', ch: [[0, 'Off'], [1, 'Slow'], [3, 'Normal'], [8, 'Fast']] },
     { key: 'magnet', label: 'Crystal magnet range', def: 0, only: 'harvest', num: [0, 800], int: true, unit: ' px', ch: [[0, 'Off'], [60, 'Short'], [130, 'Normal'], [220, 'Long']] },
     { key: 'powerups', label: 'Power-ups', def: 2, num: [0, 20], int: true, ch: [[0, 'Off'], [1, 'Rare'], [2, 'Some'], [4, 'Lots']] },
@@ -309,6 +313,11 @@
     for (const st of SETTINGS) {
       const v = src ? src[st.key] : undefined;
       if (st.tune) { out[st.key] = v !== undefined && v !== null ? cleanTune(v) : base && base[st.key] ? cleanTune(base[st.key]) : {}; continue; }
+      if (st.build) { // a character build (only the stats and weapons; the pool is checked where it's used)
+        const b = v && typeof v === 'object' ? v : base && base[st.key] && typeof base[st.key] === 'object' ? base[st.key] : null;
+        out[st.key] = b ? cleanBuild(b, null) : null;
+        continue;
+      }
       if (st.list) { // a set of switched-off items, kept as "key,key" in the list's order
         const keys = Array.isArray(v) ? v.map(String) : typeof v === 'string' ? v.split(',') : null;
         if (!keys) { out[st.key] = base && typeof base[st.key] === 'string' ? base[st.key] : st.def; continue; }

@@ -21,7 +21,7 @@ function connect() {
   ws.onopen = () => {
     connected = true;
     statusEl.textContent = 'Generating terrain…';
-    net({ t: 'join', name: me.name, color: me.color, bots: Number(botsEl.value), diff: document.getElementById('diff').value, cfg: joinForm.get(), tok: sessionTok, build: myBuild });
+    net({ t: 'join', name: me.name, color: me.color, bots: Number(botsEl.value), diff: document.getElementById('diff').value, cfg: withMyBuild(joinForm.get()), tok: sessionTok, build: myBuild });
   };
   ws.onmessage = (ev) => {
     let m;
