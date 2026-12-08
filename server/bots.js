@@ -424,7 +424,8 @@ module.exports = function createBots(api) {
         api.fire(p, { w: pend.w, a: pend.angle, p: pend.power, x: b.x, y: b.y });
         ai.pending = null;
         p.charge = 0;
-        ai.aimT = rand(D.react[0], D.react[1]);
+        // a lobbed shot means standing still while charging: move about before planning the next one
+        ai.aimT = rand(D.react[0], D.react[1]) + (WEAPONS[pend.w].charge ? rand(1, 1.8) : 0);
       } else p.charge = Math.min(1, p.charge + dt / 1.1);
     } else {
       p.charge = 0;
@@ -464,8 +465,10 @@ module.exports = function createBots(api) {
     // progress watchdog: no real progress toward the goal for a while means walking won't get there
     if (goal) {
       const gd = Math.hypot(gdx, gdy);
-      if (ai.gx === undefined || Math.hypot(goal.x - ai.gx, goal.y - ai.gy) > 60 || gd < ai.bestGd - 20) {
-        ai.gx = goal.x; ai.gy = goal.y; ai.bestGd = gd; ai.noProg = 0; ai.jumps = 0;
+      // a crystal is the same goal while it drifts or rolls: only a different one (or a new spot) resets the watch
+      const gkey = ai.gem ? ai.gem.id : 0;
+      if (ai.gx === undefined || gkey !== ai.gkey || (!gkey && Math.hypot(goal.x - ai.gx, goal.y - ai.gy) > 60) || gd < ai.bestGd - 20) {
+        ai.gx = goal.x; ai.gy = goal.y; ai.gkey = gkey; ai.bestGd = gd; ai.noProg = 0; ai.jumps = 0;
       } else ai.noProg += dt;
     }
     // something a jump can reach (a jump rises ~60 px): hop up to it, steering toward it in the air
@@ -482,7 +485,7 @@ module.exports = function createBots(api) {
       ai.noProg = 0;
     }
     // a crystal in the open air above: fly or swing up to it (digging at thin air does nothing)
-    const airGoal = !!(ai.gem && ai.gem.chute) || (goal && gdy < -50 && !T.raycast(b.x, b.y, goal.x, goal.y, R + 2, 0));
+    const airGoal = !!goal && gdy < -15 && Math.abs(gdx) < 420 && !T.raycast(b.x, b.y, goal.x, goal.y, R + 2, 0);
     if ((vertical || ai.noProg > 2) && r.state === 0 && !ai.digT && !ai.pending && !p.digOn && !(hopReach && (ai.jumps || 0) < 2)) {
       if (gdy < -60 && b.grounded && tryRope(T, p, b, gdx >= 0 ? 1 : -1, false)) ai.noProg = 0;
       else if (airGoal && (b.jetFuel ?? 1) > 0.2) ai.noProg = 0; // the jetpack below takes it up
@@ -548,11 +551,31 @@ module.exports = function createBots(api) {
       }
     }
 
+    // Stuck: hardly moved for a while although there's somewhere to go (charging a lobbed shot doesn't count).
+    // Drop that goal (a crystal is skipped for a while) and break out the other way: jump, run, rope, jet.
+    if (!ai.still || Math.hypot(b.x - ai.still.x, b.y - ai.still.y) > 45) ai.still = { x: b.x, y: b.y, t: 0 };
+    else if (goal && !(ai.pending && WEAPONS[ai.pending.w].charge)) ai.still.t += dt;
+    if (ai.still.t > 3.5) {
+      if (ai.gem) (ai.badGems || (ai.badGems = new Map())).set(ai.gem.id, api.now() + 10000);
+      ai.gem = null; ai.goal = null; ai.wander = null; ai.strafe = null; ai.thinkT = 0.4; ai.noProg = 0; ai.digT = 0; p.digOn = false;
+      ai.escapeDir = gdx > 0 ? -1 : gdx < 0 ? 1 : Math.random() < 0.5 ? -1 : 1;
+      ai.escapeT = 1.2;
+      if (b.rope.state) Phys.resetRope(b); else b.jumpQueued = 0.15;
+      ai.still = null;
+    }
+    let escaping = false;
+    if (ai.escapeT > 0) {
+      ai.escapeT -= dt; escaping = true;
+      dir = ai.escapeDir;
+      if (b.rope.state === 0 && ai.escapeT < 0.9 && ai.escapeT > 0.8) tryRope(T, p, b, dir, false);
+    }
+
     // jetpack: fly up to goals above (with hysteresis so the tank isn't sipped dry), and burn to save a fall into the water
     let jet = false;
     const fuel = b.jetFuel ?? 1;
     if (goal && !p.digOn && b.rope.state === 0 && gdy < (airGoal ? -15 : -50) && Math.abs(gdx) < (airGoal ? 420 : 250) && (ai.jetting ? fuel > 0.05 : fuel > (airGoal ? 0.35 : 0.5))) jet = true;
     if (!jet && b.vy > 80 && b.rope.state !== 2 && fuel > 0.05 && deadlyBelow(T, b.x, b.y + 20)) jet = true;
+    if (escaping && ai.escapeT > 0.6 && fuel > 0.3 && b.rope.state === 0) jet = true;
     ai.jetting = jet;
     p.jet = jet;
     const input = { dir, up, down: false, jet, haste: p.pw === 'ha' };
@@ -561,6 +584,15 @@ module.exports = function createBots(api) {
     if (p.digOn) Phys.digMove(T, b, p.aim, dt);
 
     p.x = b.x; p.y = b.y; p.vx = b.vx; p.vy = b.vy;
+    if (process.env.BOT_DEBUG) { // BOT_DEBUG=1: log what a bot that hasn't moved for 6 s is up to
+      if (!ai.dbg || Math.hypot(b.x - ai.dbg.x, b.y - ai.dbg.y) > 40) ai.dbg = { x: b.x, y: b.y, t: 0, logged: 0 };
+      ai.dbg.t += dt;
+      if (ai.dbg.t > 6 && ai.dbg.logged < 2 && (ai.dbg.logged === 0 || ai.dbg.t > 9)) {
+        ai.dbg.logged++;
+        const tg = api.players.get(ai.target);
+        console.log('[stuck]', p.name, Math.round(b.x), Math.round(b.y), JSON.stringify({ goal: goal && [Math.round(goal.x), Math.round(goal.y)], gem: ai.gem ? [ai.gem.id, ai.gem.embedded ? 'emb' : ai.gem.chute ? 'chute' : 'loose'] : 0, wander: !!(goal && goal === ai.wander), strafe: !!(goal && goal === ai.strafe), tgt: tg ? Math.round(Math.hypot(tg.x - b.x, tg.y - b.y)) : 0, gr: b.grounded, rope: b.rope.state, ropeT: +(ai.ropeT || 0).toFixed(1), digT: +(ai.digT || 0).toFixed(1), digOn: p.digOn, pend: ai.pending ? WEAPONS[ai.pending.w].key : 0, noProg: +(ai.noProg || 0).toFixed(1), stuckT: +(ai.stuckT || 0).toFixed(1), dir, jet, vx: Math.round(b.vx), vy: Math.round(b.vy), fuel: +(b.jetFuel ?? 1).toFixed(2), jumps: ai.jumps }));
+      }
+    }
     p.facing = Math.cos(p.aim) >= 0 ? 1 : -1;
     p.rope = Phys.ropeToNet(b);
     if (b.y > C.WATER_Y + 4) api.drown(p);
