@@ -283,6 +283,8 @@
     { key: 'roof', label: 'Roof', def: 0, map: true, num: [0, 5], ch: [[0, 'Off'], [1, 'Thin'], [2, 'Thick']] },
     { key: 'movers', label: 'Moving platforms', def: 1, map: true, num: [0, 6], ch: [[0, 'Off'], [1, 'Some'], [2, 'Lots']] },
     { key: 'pads', label: 'Jump pads', def: 1, map: true, num: [0, 5], ch: [[0, 'Off'], [1, 'Some'], [2, 'Lots']] },
+    { key: 'mapw', label: 'Map width', def: 2600, map: true, num: [1200, 6000], int: true, unit: ' px', ch: [[1800, 'Small'], [2600, 'Normal'], [3600, 'Large'], [5000, 'Huge']] },
+    { key: 'maph', label: 'Map height', def: 1300, map: true, num: [800, 2400], int: true, unit: ' px', ch: [[1000, 'Low'], [1300, 'Normal'], [1700, 'Tall'], [2200, 'Huge']] },
     { key: 'portals', label: 'Portal pairs', def: 1, map: true, num: [0, 3], int: true, ch: [[0, 'Off'], [1, '1 pair'], [2, '2 pairs'], [3, '3 pairs']] },
     // every number in the game (physics and weapons): see TUNABLES; shown as its own section
     { key: 'tune', label: 'Tuning', grp: 'Tuning', def: {}, tune: true, ch: [] },
@@ -314,14 +316,17 @@
   }
 
   // opts: { land: -2..2, hard: 0..3, water: 0|1, roof: 0..2, movers: 0..2 } (see SETTINGS)
+  const MAP_W0 = C.MAP_W, MAP_H0 = C.MAP_H;
   function Terrain(seed, style, opts) {
     opts = opts || {};
     this.seed = seed >>> 0;
     this.style = STYLES[style] ? style | 0 : 0;
     const num = (v, d) => (isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : d);
     this.opts = { cover: num(opts.cover, 0), land: num(opts.land, 0), hard: num(opts.hard, 1), water: Number(opts.water) === 0 ? 0 : 1, roof: num(opts.roof, 0), movers: num(opts.movers, 1), rocks: num(opts.rocks, 1), pads: num(opts.pads, 1), portals: num(opts.portals, 1), mirror: Number(opts.mirror) ? 1 : 0 };
-    this.w = C.MAP_W;
-    this.h = C.MAP_H;
+    // map size (a map setting): every part of the game reads C.MAP_W / MAP_H / WATER_Y, so set them here
+    // on both server and clients, which build the map from the same options
+    this.w = C.MAP_W = Math.round(Math.max(1200, Math.min(6000, num(opts.mw, MAP_W0))));
+    this.h = C.MAP_H = Math.round(Math.max(800, Math.min(2400, num(opts.mh, MAP_H0))));
     this.cell = CELL;
     this.nw = Math.ceil(this.w / CELL) + 1;
     this.nh = Math.ceil(this.h / CELL) + 1;
@@ -332,7 +337,7 @@
     this.portals = []; // portal pairs: { ax, ay, bx, by }
     this.time = 0;
     // there is only ever one live map per process, so the water line is global
-    C.WATER_Y = this.opts.water ? 1225 : this.h + 2000;
+    C.WATER_Y = this.opts.water ? this.h - 75 : this.h + 2000;
     this.generate();
   }
 
@@ -519,7 +524,7 @@
     let landShift = o.land * 22; // px of extra (or less) land around every surface
     if (o.cover > 0) {
       // aim for a share of the playfield (above the water) covered by land: find the shift that gives it
-      const rows = Math.min(nh, Math.floor((o.water ? 1225 : H) / CELL)), want = o.cover / 100;
+      const rows = Math.min(nh, Math.floor((o.water ? H - 75 : H) / CELL)), want = o.cover / 100;
       const frac = (sh) => { let n = 0, t = 0; for (let j = 0; j < rows; j += 2) for (let i = 0; i < nw; i += 2) { t++; if (D[j * nw + i] + sh > 0) n++; } return n / t; };
       let lo = -400, hi = 400;
       for (let it = 0; it < 22; it++) { const mid = (lo + hi) / 2; if (frac(mid) < want) lo = mid; else hi = mid; }

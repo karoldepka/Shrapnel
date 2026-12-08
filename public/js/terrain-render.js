@@ -13,6 +13,7 @@ const SEG = new Float64Array(8);
 function buildTerrain(seed, style, carves, opts) {
   theme = THEMES[(STYLES[style] || STYLES[0]).key];
   terrain = new Terrain(seed, style, opts);
+  MW = C.MAP_W; MH = C.MAP_H; mmCanvas = null; mmDirty = true; // (the map size comes with the map)
   texCanvas = document.createElement('canvas');
   texCanvas.width = MW; texCanvas.height = MH;
   const tctx = texCanvas.getContext('2d');

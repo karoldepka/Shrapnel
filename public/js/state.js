@@ -31,7 +31,7 @@ let hitMark = 0, hitKill = false, announce = null; // crosshair hit marker, big 
 const R = C.PLAYER_R;
 const TAU = Math.PI * 2;
 const STEP = 1 / 120;
-const MW = C.MAP_W, MH = C.MAP_H;
+let MW = C.MAP_W, MH = C.MAP_H; // the map size: a map setting, updated in buildTerrain
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);

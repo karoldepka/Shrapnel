@@ -97,7 +97,7 @@ Besides multi-kills and sprees, kills can earn **First blood** (the first kill o
 
 **Settings**: the first player picks the match and map settings on the join screen (under "Match & map settings"). Anyone can change them in game from the Esc menu; changing the mode or a map setting starts a new round on a new map. Numeric settings have presets plus a "Custom…" entry for any value. Settings include:
 - Match: mode, time limit, crystals or captures to win, crystals lost on death, crystals on the map, respawn speed, crystals from the sky, crystal magnet range, crystal shield, friendly fire, health regen, random events, power-ups, sentry turrets, rolling boulders, explosive barrels, armor pickups, name filter. Weapons: wind, missile turn rate, and which weapons are allowed (a checkbox per weapon; the Teleporter is off by default). A switched-off weapon is greyed out and crossed out in the weapon bar, weapon keys skip it, the server refuses it and bots don't use it.
-- Map: style, land cover (% of the map that is land), land thickness, brick & steel buildings, boulders, water, roof, moving platforms, jump pads, portal pairs.
+- Map: style, size (width 1200–6000 px and height 800–2400 px, normally 2600 × 1300; the water and everything else scale with it), land cover (% of the map that is land), land thickness, brick & steel buildings, boulders, water, roof, moving platforms, jump pads, portal pairs.
 
 If you lose the connection, the game reconnects by itself and you keep your score (for 2 minutes). When the last player leaves, the server waits 45 s before it removes the bots and starts a new map, so a quick reload does not end the round.
 

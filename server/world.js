@@ -35,7 +35,7 @@ const EMPTY_GRACE = 45000;
 let emptySince = 0; // when the last human left (the game is kept for EMPTY_GRACE ms)
 let windBase = 0, wind = 0; // px/s² sideways push on thrown and launched things
 
-const mapOpts = () => ({ mirror: cfg.mode === 'ctf' ? 1 : 0, cover: cfg.cover, land: cfg.land, hard: cfg.hard, water: cfg.water, roof: cfg.roof, movers: cfg.movers, rocks: cfg.rocks, pads: cfg.pads, portals: cfg.portals });
+const mapOpts = () => ({ mirror: cfg.mode === 'ctf' ? 1 : 0, cover: cfg.cover, land: cfg.land, hard: cfg.hard, water: cfg.water, roof: cfg.roof, movers: cfg.movers, rocks: cfg.rocks, pads: cfg.pads, portals: cfg.portals, mw: cfg.mapw, mh: cfg.maph });
 function settingsInfo() {
   return { cfg, mode, target: cfg.target, timeLimit: cfg.time, loss: cfg.loss, endsIn: roundEndAt ? Math.max(0, roundEndAt - now()) : 0, opts: mapOpts() };
 }
