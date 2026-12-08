@@ -16,6 +16,15 @@ const DIFFICULTY = {
 const MAX_BOTS = 50;
 
 const rand = (a, b) => a + Math.random() * (b - a);
+// the floor in column x closest to height y (a little above counts as closer than below), or null over water
+function floorNear(T, x, y) {
+  let best = null, bs = 1e9;
+  for (let fy = T.underRoof(x, 4), s; (s = T.surfaceBelow(x, fy)) !== null && s < C.WATER_Y - 20; fy = s + 24) {
+    const d = s - y, sc = d < 0 ? -d * 0.8 : d * 1.2;
+    if (sc < bs) { bs = sc; best = s; }
+  }
+  return best;
+}
 const clampX = (x) => Math.max(120, Math.min(C.MAP_W - 120, x));
 const DIG_REACH = 320;
 const MG = WEAPONS.findIndex((w) => w.key === 'mg');
@@ -297,19 +306,43 @@ module.exports = function createBots(api) {
         const flags = api.flags(), mine = flags.find((f) => f.team === p.team), theirs = flags.find((f) => f.team !== p.team);
         ai.flagRun = false;
         if (mine && theirs) {
-          const before = ai.goal;
-          const fight = best && Math.hypot(best.x - b.x, best.y - b.y) < 220 && !T.raycast(b.x, b.y, best.x, best.y, R + 2, R + 2);
+          // a third of the team defends (stays around its flag), the rest attack: they keep pushing to the
+          // enemy flag while shooting, and only stop to brawl with someone right in their face
+          const defender = p.id % 3 === 0;
+          const close = best && Math.hypot(best.x - b.x, best.y - b.y) < 110 && !T.raycast(b.x, b.y, best.x, best.y, R + 2, R + 2);
+          const toward = p.team === 0 ? 1 : -1; // from our base toward the middle
           if (theirs.carrier === p.id) { ai.goal = { x: mine.hx, y: mine.hy }; ai.flagRun = true; }
           else if (mine.carrier) { const c = api.players.get(mine.carrier); if (c) { ai.target = c.id; ai.goal = { x: c.x, y: c.y }; } }
-          else if (!mine.home && Math.hypot(mine.x - b.x, mine.y - b.y) < 900) ai.goal = { x: mine.x, y: mine.y };
-          else if (!fight && !theirs.carrier && (p.id % 3 !== 0 || Math.hypot(theirs.x - b.x, theirs.y - b.y) < 700)) ai.goal = { x: theirs.x, y: theirs.y };
-          else if (!fight && theirs.carrier) { const c = api.players.get(theirs.carrier); if (c) ai.goal = { x: c.x + (b.x < c.x ? -60 : 60), y: c.y }; } // escort
-          else if (!fight && p.id % 3 === 0) ai.goal = { x: mine.hx + (p.team === 0 ? 120 : -120), y: mine.hy }; // defender
-          ai.flagGoal = ai.goal !== before && !mine.carrier && !(theirs.carrier && theirs.carrier !== p.id);
+          else if (!mine.home && (defender || Math.hypot(mine.x - b.x, mine.y - b.y) < 1300)) { ai.goal = { x: mine.x, y: mine.y }; ai.flagGoal = true; } // return it
+          else if (defender) {
+            // guard: an enemy near our flag gets chased, otherwise patrol a spot near the flag
+            const intruder = best && Math.hypot(best.x - mine.hx, best.y - mine.hy) < 520 ? best : null;
+            if (intruder) { ai.target = intruder.id; ai.goal = { x: intruder.x, y: intruder.y }; }
+            else {
+              if (!ai.guard || ai.guardT <= api.now() || Math.abs(ai.guard.x - mine.hx) > 300) {
+                const gx = clampX(mine.hx + toward * rand(-60, 240));
+                const gy = T.surfaceBelow(gx, Math.max(T.underRoof(gx, 4), mine.hy - 200));
+                ai.guard = { x: gx, y: gy === null ? mine.hy : gy - R - 2 };
+                ai.guardT = api.now() + rand(3000, 6000);
+              }
+              ai.goal = ai.guard;
+            }
+          }
+          else if (theirs.carrier) { const c = api.players.get(theirs.carrier); if (c && !close) ai.goal = { x: c.x + (b.x < c.x ? -60 : 60), y: c.y }; } // escort
+          else if (!close) { ai.goal = { x: theirs.x, y: theirs.y }; ai.flagGoal = true; }
+          // a far goal across the map: head for a waypoint on the ground surface a few hundred px that way,
+          // so bots go over the hills (rope, jump, jetpack) instead of tunnelling into them
+          const g = ai.goal;
+          if (g && Math.abs(g.x - b.x) > 450) {
+            const wx = clampX(b.x + Math.sign(g.x - b.x) * 360), sy = floorNear(T, wx, b.y);
+            ai.goal = { x: wx, y: sy === null ? Math.min(b.y, g.y) - 40 : sy - R - 2 };
+            ai.flagGoal = false;
+          }
         }
       }
+      const busy = ai.flagRun || (ctf && ai.goal); // on a flag job, only a pickup right next to us is worth it
       if (!p.pw && !ai.flagRun) { // power-ups nearby are worth a detour
-        let pd = 380;
+        let pd = busy ? 140 : 380;
         for (const a of api.powers()) {
           if (a.taken) continue;
           const d = Math.hypot(a.x - b.x, a.y - b.y);
@@ -317,7 +350,7 @@ module.exports = function createBots(api) {
         }
       }
       if ((p.armor || 0) < 40 && !ai.flagRun) {
-        let ad = 450;
+        let ad = busy ? 160 : 450;
         for (const a of api.armors()) {
           if (a.taken) continue;
           const d = Math.hypot(a.x - b.x, a.y - b.y);
@@ -328,7 +361,7 @@ module.exports = function createBots(api) {
         let cd = 1e9;
         for (const c of api.crates()) {
           const d = Math.hypot(c.x - b.x, c.y - b.y);
-          if (c.landed && d < 900 && d < cd) { cd = d; ai.goal = { x: c.x, y: c.y }; ai.gem = null; } // heal first
+          if (c.landed && d < (busy ? 350 : 900) && d < cd) { cd = d; ai.goal = { x: c.x, y: c.y }; ai.gem = null; } // heal first
         }
       }
       if (!ai.goal && best && !ai.gem) {
