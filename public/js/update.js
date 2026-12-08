@@ -13,11 +13,14 @@ function updateRemotes(dt) {
   }
 }
 
+// projectile type -> its weapon (for how strongly gravity pulls it, which can be tuned)
+const PROJ_WEAPON = Object.fromEntries([['pellet', 'shotgun'], ['bullet', 'mg'], ['slug', 'sniper'], ['mini', 'rockets'], ['drill', 'drill'], ['rocket', 'bazooka'], ['grenade', 'grenade'], ['cluster', 'cluster'], ['molotov', 'molotov'], ['mine', 'mine'], ['sticky', 'sticky'], ['dynamite', 'dynamite'], ['mudball', 'mudball'], ['hopper', 'hopper'], ['vortex', 'vortex'], ['spike', 'caltrops']].map(([t, k]) => [t, WEAPONS.find((w) => w.key === k)]));
 function updateProjs(dt) {
   const nowT = performance.now();
   for (const p of projs.values()) {
     const age = Math.min(0.1, (nowT - p.t) / 1000);
-    const g = p.flag || p.type === 'missile' || p.type === 'ricochet' || p.type === 'boomerang' ? 0 : p.type === 'pellet' ? C.GRAVITY * 0.15 : p.type === 'bullet' ? C.GRAVITY * 0.05 : p.type === 'slug' ? C.GRAVITY * 0.02 : p.type === 'mini' ? C.GRAVITY * 0.25 : p.type === 'drill' ? C.GRAVITY * 0.12 : C.GRAVITY;
+    const pw = PROJ_WEAPON[p.type];
+    const g = p.flag || p.type === 'missile' || p.type === 'ricochet' || p.type === 'boomerang' ? 0 : pw ? C.GRAVITY * (pw.grav ?? 1) : C.GRAVITY;
     const ex = p.tx + p.tvx * age, ey = p.ty + p.tvy * age + 0.5 * g * age * age;
     if (Math.hypot(ex - p.x, ey - p.y) > 80) { p.x = ex; p.y = ey; }
     const k = Math.min(1, dt * 30);

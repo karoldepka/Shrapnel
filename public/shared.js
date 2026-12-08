@@ -19,6 +19,33 @@
     JET_ACC: 1250,         // jetpack upward acceleration (px/s^2)
     JET_UP: 300,           // max climb speed while jetting
     JET_TIME: 2.2,         // seconds of thrust on a full tank
+    JET_SIDE_ACC: 520,     // sideways steering while jetting (px/s^2)
+    JET_SIDE_MAX: 260,     // ... up to this sideways speed
+    JET_REFUEL: 1.2,       // seconds to refill the tank on the ground
+    JET_REFUEL_AIR: 8,     // ... and in the air (after half a second off the jets)
+    WALK_SPEED: 115,       // px/s
+    WALK_ACCEL: 14,        // how fast you reach walking speed (1/s)
+    WALK_STOP: 20,         // how fast you stop when you let go (1/s)
+    JUMP_SPEED: 285,       // upward speed of a jump
+    JUMP_PUSH: 50,         // sideways kick of a jump while walking
+    WALL_JUMP: 190,        // push away from a wall or steep slope when jumping off it
+    AIR_ACCEL: 300,        // steering in the air
+    AIR_MAX: 150,          // ... up to this sideways speed
+    SWING_ACCEL: 430,      // pumping a swing on the rope
+    CLIMB_SPEED: 210,      // climbing up / sliding down the rope
+    AIR_DRAG: 0.015,       // fraction of speed lost per second in the air
+    ROPE_DRAG: 0.06,       // ... on the rope
+    MAX_SPEED: 1100,       // speed limit for players
+    PLAYER_BOUNCE: 0.2,    // how much you bounce off the ground and walls (0 = not at all, 1 = fully)
+    ROPE_BOUNCE: 0.4,      // ... while on the rope
+    BOUNCE_MIN: 120,       // slower impacts than this don't bounce
+    PAD_LAUNCH: 780,       // jump pad launch speed
+    DIG_SPEED: 70,         // how fast digging carries you forward
+    HASTE: 1.5,            // speed multiplier of the Haste power-up
+    PROJ_BOUNCE_KEEP: 0.85, // share of speed a bouncing projectile keeps after each bounce
+    BOT_SIGHT: 3000,       // bots notice enemies this close (px; the map is 2600 wide)
+    BOT_SIGHT_DARK: 260,   // ... during a blackout
+    BOT_SIGHT_GHOST: 140,  // ... someone with the Ghost power-up
   };
 
   const WEAPONS = [
@@ -77,6 +104,95 @@
     // (they become yours) and blocks blasts, beams and slugs from that side. Drains energy (full = `duration` s)
     { key: 'deflector', name: 'Deflector', short: 'Deflect', charge: false, hold: true, cooldown: 0, duration: 3.5, recharge: 5, arc: 1.05, radius: 20, cost: 0.06 },
   ];
+  // How each weapon's projectiles fly: grav = share of gravity, bounce = how bouncy off the terrain
+  // (0..1), bounces = times a shot that blows up on contact bounces off the terrain first, life = seconds.
+  const FLIGHT = {
+    bazooka: { grav: 1, bounces: 0, bounce: 0.5 },
+    grenade: { grav: 1, bounce: 0.45 },
+    shotgun: { grav: 0.15, life: 0.8, bounces: 0, bounce: 0.5 },
+    cluster: { grav: 1, bounce: 0.4 },
+    missile: { bounces: 0, bounce: 0.5 },
+    mg: { grav: 0.05, life: 0.9, bounces: 0, bounce: 0.5 },
+    sniper: { grav: 0.02, bounces: 0, bounce: 0.5 },
+    rockets: { grav: 0.25, life: 3, bounces: 0, bounce: 0.5 },
+    airstrike: { grav: 1, life: 8, bounces: 0, bounce: 0.3 },
+    drill: { grav: 0.12, life: 4 },
+    ricochet: { grav: 0, bounce: 1 },
+    caltrops: { grav: 1, bounce: 0.35 },
+    boomerang: { bounce: 0.6 },
+    mine: { grav: 1, bounce: 0.2 },
+    vortex: { grav: 1, bounce: 0.4 },
+    dynamite: { grav: 1, bounce: 0.15 },
+    sticky: { grav: 1 },
+    mudball: { grav: 1, bounces: 0, bounce: 0.4 },
+    hopper: { grav: 1, life: 12 },
+    molotov: { grav: 1, bounces: 0, bounce: 0.3 },
+  };
+  for (const w of WEAPONS) for (const [k, v] of Object.entries(FLIGHT[w.key] || {})) if (w[k] === undefined) w[k] = v;
+
+  // ---------- tuning: every number above can be overridden in the match settings ----------
+  // cfg.tune = { 'C.GRAVITY': 500, 'shotgun.bounces': 2, ... } (only what differs from the default).
+  // The server and every client apply the same overrides, so local movement stays in step.
+  const C_DEFAULTS = Object.assign({}, C);
+  const W_DEFAULTS = WEAPONS.map((w) => Object.assign({}, w));
+  const NOT_TUNABLE = ['MAP_W', 'MAP_H', 'WATER_Y', 'PLAYER_R', 'TICK_HZ', 'SNAP_HZ'];
+  const INT_FIELDS = ['pellets', 'bounces', 'bombs', 'count', 'mag', 'max', 'hops', 'bomblets', 'blobs', 'chain', 'MAX_HP', 'RESPAWN_MS'];
+  const TUNE_LABELS = {
+    GRAVITY: 'Gravity', MAX_HP: 'Max health', ROPE_MAX: 'Rope length', ROPE_SPEED: 'Rope shot speed', RESPAWN_MS: 'Respawn delay (ms)',
+    JET_ACC: 'Jetpack thrust', JET_UP: 'Jetpack climb speed', JET_TIME: 'Jetpack fuel (s)', JET_SIDE_ACC: 'Jetpack steering', JET_SIDE_MAX: 'Jetpack side speed',
+    JET_REFUEL: 'Jetpack refuel, ground (s)', JET_REFUEL_AIR: 'Jetpack refuel, air (s)', WALK_SPEED: 'Walk speed', WALK_ACCEL: 'Walk acceleration',
+    WALK_STOP: 'Walk stopping', JUMP_SPEED: 'Jump speed', JUMP_PUSH: 'Jump side kick', WALL_JUMP: 'Wall jump push', AIR_ACCEL: 'Air steering',
+    AIR_MAX: 'Air side speed', SWING_ACCEL: 'Rope swing push', CLIMB_SPEED: 'Rope climb speed', AIR_DRAG: 'Air drag', ROPE_DRAG: 'Rope drag',
+    MAX_SPEED: 'Max player speed', PLAYER_BOUNCE: 'Player bounce', ROPE_BOUNCE: 'Player bounce on rope', BOUNCE_MIN: 'Min speed to bounce',
+    PAD_LAUNCH: 'Jump pad launch', BOT_SIGHT: 'Bot sight range', BOT_SIGHT_DARK: 'Bot sight in a blackout', BOT_SIGHT_GHOST: 'Bot sight of a Ghost', DIG_SPEED: 'Dig speed', HASTE: 'Haste multiplier', PROJ_BOUNCE_KEEP: 'Speed kept per projectile bounce',
+    minSpeed: 'Min throw speed', maxSpeed: 'Max speed', cooldown: 'Reload (s)', radius: 'Blast radius', damage: 'Damage', fuse: 'Fuse (s)',
+    speed: 'Speed', pellets: 'Pellets', spread: 'Spread', bomblets: 'Bomblets', bombletRadius: 'Bomblet radius', bombletDamage: 'Bomblet damage',
+    turn: 'Turn rate', fuel: 'Fuel (s)', range: 'Range', dps: 'Damage per s', duration: 'Full charge (s)', recharge: 'Recharge (s)', mag: 'Shots to overheat',
+    cool: 'Cool down (s)', life: 'Lifetime (s)', rate: 'Rate', burn: 'Burn (s)', burnDps: 'Burn damage per s', head: 'Headshot multiplier',
+    blobs: 'Fire blobs', fireLife: 'Fire lasts (s)', fireDps: 'Fire damage per s', arm: 'Arming time (s)', trigger: 'Trigger distance', max: 'Max at once',
+    hole: 'Hole size', bombs: 'Bombs', drill: 'Drilling time (s)', pull: 'Pull strength', reach: 'Reach', chain: 'Chain jumps', chainRange: 'Chain range',
+    bounces: 'Bounces off terrain', hops: 'Hops', finalRadius: 'Final blast radius', finalDamage: 'Final blast damage', count: 'Count', dur: 'Lasts (s)',
+    absorb: 'Absorbs', arc: 'Arc', cost: 'Energy per block', grav: 'Gravity share', bounce: 'Bounciness',
+  };
+  const tuneRange = (field, def) => /bounce$|BOUNCE$|KEEP$/i.test(field) && field !== 'bounces' ? [0, 2] : INT_FIELDS.includes(field) ? [0, Math.max(100, def * 20)] : [0, Math.max(def * 20, 50)];
+  // [{ group, key: 'C.GRAVITY' | 'shotgun.pellets', field, label, def, min, max, int }]
+  const TUNABLES = [];
+  for (const k of Object.keys(C_DEFAULTS)) {
+    if (NOT_TUNABLE.includes(k)) continue;
+    const [min, max] = tuneRange(k, C_DEFAULTS[k]);
+    TUNABLES.push({ group: k.startsWith('BOT_') ? 'Bots' : 'Player & world', key: 'C.' + k, field: k, label: TUNE_LABELS[k] || k, def: C_DEFAULTS[k], min, max, int: INT_FIELDS.includes(k) });
+  }
+  WEAPONS.forEach((w, i) => {
+    for (const [f, v] of Object.entries(W_DEFAULTS[i])) {
+      if (typeof v !== 'number') continue;
+      const [min, max] = tuneRange(f, v);
+      TUNABLES.push({ group: w.name, key: w.key + '.' + f, field: f, label: TUNE_LABELS[f] || f, def: v, min, max, int: INT_FIELDS.includes(f), wi: i });
+    }
+  });
+  const TUNE_BY_KEY = Object.fromEntries(TUNABLES.map((t) => [t.key, t]));
+  // Overrides cleaned up: known keys only, numbers clamped to their range, defaults dropped.
+  function cleanTune(src) {
+    const out = {};
+    if (!src || typeof src !== 'object') return out;
+    for (const [k, v] of Object.entries(src)) {
+      const t = TUNE_BY_KEY[k];
+      if (!t || v === '' || v === null || !isFinite(Number(v))) continue;
+      let n = Math.max(t.min, Math.min(t.max, Number(v)));
+      n = t.int ? Math.round(n) : Math.round(n * 10000) / 10000;
+      if (n !== t.def) out[k] = n;
+    }
+    return out;
+  }
+  // Set C and WEAPONS to the defaults plus these overrides (objects are changed in place).
+  function applyTuning(tune) {
+    tune = tune || {};
+    for (const t of TUNABLES) {
+      const v = tune[t.key] !== undefined ? tune[t.key] : t.def;
+      if (t.wi === undefined) C[t.field] = v; else WEAPONS[t.wi][t.field] = v;
+    }
+    C.BASE_GRAVITY = C.GRAVITY; // events (low gravity) scale from this
+  }
+  C.BASE_GRAVITY = C.GRAVITY;
 
   // ---------- deterministic noise ----------
   function hash2(x, y, seed) {
@@ -166,12 +282,15 @@
     { key: 'movers', label: 'Moving platforms', def: 1, map: true, num: [0, 6], ch: [[0, 'Off'], [1, 'Some'], [2, 'Lots']] },
     { key: 'pads', label: 'Jump pads', def: 1, map: true, num: [0, 5], ch: [[0, 'Off'], [1, 'Some'], [2, 'Lots']] },
     { key: 'portals', label: 'Portal pairs', def: 1, map: true, num: [0, 3], int: true, ch: [[0, 'Off'], [1, '1 pair'], [2, '2 pairs'], [3, '3 pairs']] },
+    // every number in the game (physics and weapons): see TUNABLES; shown as its own section
+    { key: 'tune', label: 'Tuning', grp: 'Tuning', def: {}, tune: true, ch: [] },
   ];
   // Keep only valid choices; anything missing/invalid falls back to `base` (or the default).
   function cleanSettings(src, base) {
     const out = {};
     for (const st of SETTINGS) {
       const v = src ? src[st.key] : undefined;
+      if (st.tune) { out[st.key] = v !== undefined && v !== null ? cleanTune(v) : base && base[st.key] ? cleanTune(base[st.key]) : {}; continue; }
       if (st.list) { // a set of switched-off items, kept as "key,key" in the list's order
         const keys = Array.isArray(v) ? v.map(String) : typeof v === 'string' ? v.split(',') : null;
         if (!keys) { out[st.key] = base && typeof base[st.key] === 'string' ? base[st.key] : st.def; continue; }
@@ -1061,7 +1180,7 @@
       b.y += c.ny * c.depth;
       const vn = b.vx * c.nx + b.vy * c.ny;
       if (vn < 0) {
-        const e = -vn > 120 ? bounce : 0;
+        const e = -vn > C.BOUNCE_MIN ? bounce : 0;
         b.vx -= (1 + e) * vn * c.nx;
         b.vy -= (1 + e) * vn * c.ny;
       }
@@ -1096,7 +1215,6 @@
   }
 
   // While digging, the body creeps toward the aim point as the tunnel opens in front of it.
-  const DIG_SPEED = 70;
   // Centre of the next dig bite. Slightly raised, so a sideways tunnel keeps its floor at foot level
   // instead of sinking a few px with every bite.
   function digPoint(b, aim) {
@@ -1104,7 +1222,7 @@
   }
   function digMove(T, b, aim, dt) {
     const dx = Math.cos(aim), dy = Math.sin(aim);
-    const step = DIG_SPEED * dt;
+    const step = C.DIG_SPEED * dt;
     if (!T.circleHit(b.x + dx * (C.PLAYER_R + 3), b.y + dy * (C.PLAYER_R + 3), 15)) {
       // nothing ahead to dig into: no flying through open air, but on the ground shuffle forward/down
       if (T.circleHit(b.x, b.y, C.PLAYER_R + 2)) moveBody(T, b, dx * step, Math.max(0, dy) * step);
@@ -1258,16 +1376,16 @@
     b.jetting = jetting;
     const g = b.jumpLock <= 0 && !jetting ? groundContact(T, b) : null;
     b.grounded = !!g;
-    const hs = input.haste ? 1.5 : 1; // Haste power-up
+    const hs = input.haste ? C.HASTE : 1; // Haste power-up
     if (jetting) {
       b.jetFuel = Math.max(0, b.jetFuel - dt / (C.JET_TIME * hs));
       b.jetIdle = 0;
       if (b.vy > -C.JET_UP * hs) b.vy = Math.max(-C.JET_UP * hs, b.vy - C.JET_ACC * hs * dt);
-      if (dir && b.vx * dir < 260) b.vx += dir * 520 * dt;
+      if (dir && b.vx * dir < C.JET_SIDE_MAX) b.vx += dir * C.JET_SIDE_ACC * dt;
     } else {
       b.jetIdle = (b.jetIdle || 0) + dt;
-      if (g) b.jetFuel = Math.min(1, b.jetFuel + dt / 1.2);
-      else if (b.jetIdle > 0.5) b.jetFuel = Math.min(1, b.jetFuel + dt / 8);
+      if (g) b.jetFuel = Math.min(1, b.jetFuel + dt / C.JET_REFUEL);
+      else if (b.jetIdle > 0.5) b.jetFuel = Math.min(1, b.jetFuel + dt / C.JET_REFUEL_AIR);
     }
     // standing on a moving platform: ride along
     if (g && T.movers.length) {
@@ -1277,16 +1395,16 @@
 
     if (attached) {
       const maxLen = C.ROPE_MAX - ropeFixedLength(b);
-      if (input.up) r.len = Math.max(6, r.len - 210 * dt);
-      if (input.down) r.len = Math.min(Math.max(6, maxLen), r.len + 210 * dt);
+      if (input.up) r.len = Math.max(6, r.len - C.CLIMB_SPEED * dt);
+      if (input.down) r.len = Math.min(Math.max(6, maxLen), r.len + C.CLIMB_SPEED * dt);
     }
 
     if (b.jumpQueued > 0 && !g && b.jumpLock <= 0) {
       // on a steep slope / wedged / against a wall: jump away from the surface
       const c = T.contact(b.x, b.y + 2, R) || T.contact(b.x + 2, b.y, R) || T.contact(b.x - 2, b.y, R);
       if (c && c.ny < 0.3) {
-        b.vx = c.nx * 190 + dir * 60;
-        b.vy = Math.min(-200, c.ny * 285);
+        b.vx = c.nx * C.WALL_JUMP + dir * 60;
+        b.vy = Math.min(-C.JUMP_SPEED * 0.7, c.ny * C.JUMP_SPEED);
         b.jumpQueued = 0; b.jumpLock = 0.15;
       }
     }
@@ -1294,31 +1412,31 @@
     let walking = false;
     if (g) {
       if (b.jumpQueued > 0) {
-        b.vy = -285; b.vx += dir * 50;
+        b.vy = -C.JUMP_SPEED; b.vx += dir * C.JUMP_PUSH;
         b.jumpQueued = 0; b.jumpLock = 0.12;
       } else {
         // walk along the surface tangent; no gravity while standing, so gentle slopes don't slide
         const tx = -g.ny, ty = g.nx;
         const cur = b.vx * tx + b.vy * ty;
-        const nv = cur + (dir * 115 * hs - cur) * Math.min(1, dt * (dir ? 14 : 20));
+        const nv = cur + (dir * C.WALK_SPEED * hs - cur) * Math.min(1, dt * (dir ? C.WALK_ACCEL : C.WALK_STOP));
         b.vx = tx * nv; b.vy = ty * nv;
         walking = true;
         if (dir) b.walkPhase += dt * 14 * hs;
       }
     } else if (attached) {
-      b.vx += dir * 430 * dt;
-    } else if (!jetting && dir && b.vx * dir < 150 * hs) {
-      b.vx += dir * 300 * hs * dt;
+      b.vx += dir * C.SWING_ACCEL * dt;
+    } else if (!jetting && dir && b.vx * dir < C.AIR_MAX * hs) {
+      b.vx += dir * C.AIR_ACCEL * hs * dt;
     }
 
     if (!walking) b.vy += C.GRAVITY * dt;
-    const drag = attached ? 0.06 : 0.015;
+    const drag = attached ? C.ROPE_DRAG : C.AIR_DRAG;
     b.vx *= 1 - drag * dt; b.vy *= 1 - drag * dt;
     const sp = Math.hypot(b.vx, b.vy);
-    if (sp > 1100) { b.vx *= 1100 / sp; b.vy *= 1100 / sp; }
+    if (sp > C.MAX_SPEED) { b.vx *= C.MAX_SPEED / sp; b.vy *= C.MAX_SPEED / sp; }
 
     const px = b.x, py = b.y;
-    integrate(T, b, dt, attached ? 0.4 : 0.2);
+    integrate(T, b, dt, attached ? C.ROPE_BOUNCE : C.PLAYER_BOUNCE);
 
     // stay glued to the ground over bumps and when walking downhill
     if (b.digLift > 0) b.digLift -= dt;
@@ -1333,7 +1451,7 @@
     else if (T.pads.length) {
       for (const pd of T.pads) {
         if (Math.abs(b.x - pd.x) < 13 && b.y > pd.y - R - 5 && b.y < pd.y + 3 && T.solid(pd.x, pd.y + 5)) {
-          b.vy = -780; b.vx *= 0.5; b.jumpLock = 0.3; b.padT = 0.5; b.padHit = true;
+          b.vy = -C.PAD_LAUNCH; b.vx *= 0.5; b.jumpLock = 0.3; b.padT = 0.5; b.padHit = true;
           if (r.state) resetRope(b);
           break;
         }
@@ -1383,7 +1501,7 @@
     return WEAPONS.map((w) => keys.includes(w.key));
   }
 
-  const Shared = { C, WEAPONS, STYLES, SETTINGS, cleanSettings, weaponsOff, Terrain, Phys, hash2, fbm, valueNoise, mulberry32 };
+  const Shared = { C, WEAPONS, STYLES, SETTINGS, cleanSettings, weaponsOff, TUNABLES, applyTuning, cleanTune, Terrain, Phys, hash2, fbm, valueNoise, mulberry32 };
   if (typeof module !== 'undefined' && module.exports) module.exports = Shared;
   else root.Shared = Shared;
 })(this);

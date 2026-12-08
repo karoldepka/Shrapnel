@@ -201,13 +201,21 @@ function updateProjectiles(dt) {
         if (hitPlayer) { pr.x = nx; pr.y = ny; detonate(pr, hitPlayer); break; }
       }
       if (terrain.solid(nx, ny)) {
+        if (pr.contact && pr.bouncesLeft > 0) { // set to bounce off the terrain a few times before it goes off
+          pr.bouncesLeft--;
+          const n = terrain.normalAt(nx, ny, 4), vn = pr.vx * n.x + pr.vy * n.y, e = pr.bounce ?? 0.5;
+          if (vn < 0) { pr.vx -= (1 + e) * vn * n.x; pr.vy -= (1 + e) * vn * n.y; }
+          for (let k = 0; k < 6 && terrain.solid(pr.x, pr.y); k++) { pr.x += n.x * 2; pr.y += n.y * 2; }
+          broadcast({ t: 'fx', k: 'bounce', x: Math.round(nx), y: Math.round(ny) });
+          break;
+        }
         if (pr.contact) { pr.x = nx; pr.y = ny; detonate(pr); break; }
         if (pr.type === 'ricochet' || pr.type === 'hopper') {
           const n = terrain.normalAt(nx, ny, 4);
           if (pr.type === 'ricochet') {
             if (++pr.bounces > WEAPONS[RICOCHET].bounces) { pr.x = nx; pr.y = ny; detonate(pr); break; }
             const vn = pr.vx * n.x + pr.vy * n.y;
-            if (vn < 0) { pr.vx -= 2 * vn * n.x; pr.vy -= 2 * vn * n.y; }
+            if (vn < 0) { const e = pr.bounce ?? 1; pr.vx -= (1 + e) * vn * n.x; pr.vy -= (1 + e) * vn * n.y; }
             broadcast({ t: 'fx', k: 'bounce', x: Math.round(nx), y: Math.round(ny) });
           } else {
             const w = WEAPONS[HOPPER];
@@ -226,7 +234,7 @@ function updateProjectiles(dt) {
         if (vn < 0) {
           pr.vx -= (1 + pr.bounce) * vn * n.x;
           pr.vy -= (1 + pr.bounce) * vn * n.y;
-          pr.vx *= 0.85; pr.vy *= 0.85;
+          pr.vx *= C.PROJ_BOUNCE_KEEP; pr.vy *= C.PROJ_BOUNCE_KEEP;
         }
         if ((pr.type === 'spike' || pr.type === 'mine') && Math.hypot(pr.vx, pr.vy) < 70) { pr.stuck = true; pr.vx = 0; pr.vy = 0; pr.flag = pr.flag || 1; }
         // nudge out of terrain

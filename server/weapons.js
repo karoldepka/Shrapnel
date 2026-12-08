@@ -1,7 +1,12 @@
 // Shrapnel server – Firing weapons: projectiles and the instant weapons (rail, tesla, teleport...).
 'use strict';
 
+const WEAPON_BY_KEY = Object.fromEntries(WEAPONS.map((w) => [w.key, w]));
 function spawnProjectile(o) {
+  // terrain bounces before blowing up, and bounciness, come from the weapon (tunable) unless given
+  const w = WEAPON_BY_KEY[o.weapon];
+  if (w && o.bouncesLeft === undefined && o.contact) o.bouncesLeft = w.bounces || 0;
+  if (w && o.bounce === undefined && w.bounce !== undefined) o.bounce = w.bounce;
   o.id = nextProjId++;
   o.age = 0;
   projectiles.push(o);
@@ -29,7 +34,7 @@ function handleFire(p, msg) {
     for (let i = 0; i < w.pellets; i++) {
       const a = ang + (Math.random() - 0.5) * 2 * w.spread;
       const sp = w.speed * rand(0.9, 1.05);
-      spawnProjectile({ type: 'pellet', x: sx, y: sy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, owner: p.id, grav: 0.15, contact: true, radius: w.radius, damage: w.damage, weapon: w.key, life: 0.8 });
+      spawnProjectile({ type: 'pellet', x: sx, y: sy, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, owner: p.id, grav: w.grav, contact: true, radius: w.radius, damage: w.damage, weapon: w.key, life: w.life });
     }
     broadcast({ t: 'fx', k: 'shot', x: sx, y: sy, a: ang });
     return;
@@ -45,20 +50,20 @@ function handleFire(p, msg) {
 
   if (w.key === 'mg') {
     const a = ang + (Math.random() - 0.5) * 2 * w.spread;
-    spawnProjectile({ type: 'bullet', x: sx, y: sy, vx: Math.cos(a) * w.speed, vy: Math.sin(a) * w.speed, owner: p.id, grav: 0.05, contact: true, radius: w.radius, damage: w.damage, weapon: w.key, life: 0.9 });
+    spawnProjectile({ type: 'bullet', x: sx, y: sy, vx: Math.cos(a) * w.speed, vy: Math.sin(a) * w.speed, owner: p.id, grav: w.grav, contact: true, radius: w.radius, damage: w.damage, weapon: w.key, life: w.life });
     broadcast({ t: 'fx', k: 'mg', x: sx, y: sy, a: ang });
     return;
   }
 
   if (w.key === 'sniper') {
-    spawnProjectile({ type: 'slug', x: sx, y: sy, vx: dx * w.speed, vy: dy * w.speed, owner: p.id, grav: 0.02, contact: true, radius: w.radius, damage: w.damage, head: w.head, weapon: w.key, life: w.range / w.speed });
+    spawnProjectile({ type: 'slug', x: sx, y: sy, vx: dx * w.speed, vy: dy * w.speed, owner: p.id, grav: w.grav, contact: true, radius: w.radius, damage: w.damage, head: w.head, weapon: w.key, life: w.range / w.speed });
     broadcast({ t: 'fx', k: 'snipe', x: sx, y: sy, a: ang, id: p.id });
     return;
   }
 
   if (w.key === 'rockets') {
     const a = ang + (Math.random() - 0.5) * 2 * w.spread;
-    spawnProjectile({ type: 'mini', x: sx, y: sy, vx: Math.cos(a) * w.speed, vy: Math.sin(a) * w.speed, owner: p.id, grav: 0.25, contact: true, radius: w.radius, damage: w.damage, weapon: w.key, life: 3 });
+    spawnProjectile({ type: 'mini', x: sx, y: sy, vx: Math.cos(a) * w.speed, vy: Math.sin(a) * w.speed, owner: p.id, grav: w.grav, contact: true, radius: w.radius, damage: w.damage, weapon: w.key, life: w.life });
     broadcast({ t: 'fx', k: 'pod', x: sx, y: sy, a: ang });
     return;
   }
@@ -80,31 +85,31 @@ function handleFire(p, msg) {
     const ax = Math.max(40, Math.min(C.MAP_W - 40, tx));
     for (let i = 0; i < w.bombs; i++) {
       const bx = ax + (i - (w.bombs - 1) / 2) * 30 + rand(-6, 6);
-      spawnProjectile({ type: 'bomb', x: bx - 85, y: -420 - i * 60, vx: 50, vy: 120, owner: p.id, weapon: w.key, radius: w.radius, damage: w.damage, grav: 1, contact: true, life: 8 });
+      spawnProjectile({ type: 'bomb', x: bx - 85, y: -420 - i * 60, vx: 50, vy: 120, owner: p.id, weapon: w.key, radius: w.radius, damage: w.damage, grav: w.grav, contact: true, life: w.life });
     }
     broadcast({ t: 'fx', k: 'airstrike', x: Math.round(ax), id: p.id });
     return;
   }
   if (w.key === 'drill') {
-    spawnProjectile({ type: 'drill', x: sx, y: sy, vx: dx * w.speed, vy: dy * w.speed, owner: p.id, weapon: w.key, radius: w.radius, damage: w.damage, grav: 0.12, contact: true, drillT: 0, carveAcc: 0, life: 4 });
+    spawnProjectile({ type: 'drill', x: sx, y: sy, vx: dx * w.speed, vy: dy * w.speed, owner: p.id, weapon: w.key, radius: w.radius, damage: w.damage, grav: w.grav, contact: true, drillT: 0, carveAcc: 0, life: w.life });
     broadcast({ t: 'fx', k: 'launch', x: sx, y: sy, a: ang });
     return;
   }
   if (w.key === 'ricochet') {
-    spawnProjectile({ type: 'ricochet', x: sx, y: sy, vx: dx * w.speed, vy: dy * w.speed, owner: p.id, weapon: w.key, radius: w.radius, damage: w.damage, grav: 0, life: w.life, bounces: 0 });
+    spawnProjectile({ type: 'ricochet', x: sx, y: sy, vx: dx * w.speed, vy: dy * w.speed, owner: p.id, weapon: w.key, radius: w.radius, damage: w.damage, grav: w.grav, life: w.life, bounces: 0 });
     broadcast({ t: 'fx', k: 'ricochet', x: sx, y: sy, a: ang });
     return;
   }
   if (w.key === 'caltrops') {
     for (let i = 0; i < w.count; i++) {
       const a = ang + rand(-0.45, 0.45), s = w.speed * rand(0.45, 1.05);
-      spawnProjectile({ type: 'spike', x: sx, y: sy, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 60, owner: p.id, weapon: w.key, damage: w.damage, grav: 1, bounce: 0.35, life: w.life * rand(0.85, 1.1) });
+      spawnProjectile({ type: 'spike', x: sx, y: sy, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 60, owner: p.id, weapon: w.key, damage: w.damage, grav: w.grav, bounce: w.bounce, life: w.life * rand(0.85, 1.1) });
     }
     broadcast({ t: 'fx', k: 'throw', x: sx, y: sy, a: ang });
     return;
   }
   if (w.key === 'boomerang') {
-    spawnProjectile({ type: 'boomerang', x: sx, y: sy, vx: dx * w.speed, vy: dy * w.speed, owner: p.id, weapon: w.key, damage: w.damage, grav: 0, bounce: 0.6, life: w.life, hit: new Set(), spin: dx >= 0 ? 1 : -1 });
+    spawnProjectile({ type: 'boomerang', x: sx, y: sy, vx: dx * w.speed, vy: dy * w.speed, owner: p.id, weapon: w.key, damage: w.damage, grav: 0, bounce: w.bounce, life: w.life, hit: new Set(), spin: dx >= 0 ? 1 : -1 });
     broadcast({ t: 'fx', k: 'throw', x: sx, y: sy, a: ang });
     return;
   }
@@ -114,16 +119,16 @@ function handleFire(p, msg) {
   if (w.key === 'mine') {
     const mine = projectiles.filter((q) => q.type === 'mine' && q.owner === p.id && !q.dead);
     if (mine.length >= w.max) detonate(mine[0]); // too many: the oldest goes off
-    spawnProjectile(Object.assign(base, { type: 'mine', grav: 1, bounce: 0.2, stick: true, life: w.life }));
-  } else if (w.key === 'sticky') spawnProjectile(Object.assign(base, { type: 'sticky', grav: 1, stick: true, stickPlayers: true, fuse: w.fuse }));
-  else if (w.key === 'vortex') spawnProjectile(Object.assign(base, { type: 'vortex', grav: 1, bounce: 0.4, fuse: w.fuse }));
-  else if (w.key === 'mudball') spawnProjectile(Object.assign(base, { type: 'mudball', grav: 1, contact: true, armAt: 0.04 }));
-  else if (w.key === 'hopper') spawnProjectile(Object.assign(base, { type: 'hopper', grav: 1, hops: 0, life: 12 }));
-  else if (w.key === 'dynamite') spawnProjectile(Object.assign(base, { type: 'dynamite', grav: 1, bounce: 0.15, fuse: w.fuse }));
-  if (w.key === 'bazooka') spawnProjectile(Object.assign(base, { type: 'rocket', grav: 1, contact: true }));
-  else if (w.key === 'grenade') spawnProjectile(Object.assign(base, { type: 'grenade', grav: 1, bounce: 0.45, fuse: w.fuse }));
-  else if (w.key === 'molotov') spawnProjectile(Object.assign(base, { type: 'molotov', grav: 1, contact: true, armAt: 0.05 }));
-  else if (w.key === 'cluster') spawnProjectile(Object.assign(base, { type: 'cluster', grav: 1, bounce: 0.4, fuse: w.fuse }));
+    spawnProjectile(Object.assign(base, { type: 'mine', grav: w.grav, bounce: w.bounce, stick: true, life: w.life }));
+  } else if (w.key === 'sticky') spawnProjectile(Object.assign(base, { type: 'sticky', grav: w.grav, stick: true, stickPlayers: true, fuse: w.fuse }));
+  else if (w.key === 'vortex') spawnProjectile(Object.assign(base, { type: 'vortex', grav: w.grav, bounce: w.bounce, fuse: w.fuse }));
+  else if (w.key === 'mudball') spawnProjectile(Object.assign(base, { type: 'mudball', grav: w.grav, contact: true, armAt: 0.04 }));
+  else if (w.key === 'hopper') spawnProjectile(Object.assign(base, { type: 'hopper', grav: w.grav, hops: 0, life: w.life }));
+  else if (w.key === 'dynamite') spawnProjectile(Object.assign(base, { type: 'dynamite', grav: w.grav, bounce: w.bounce, fuse: w.fuse }));
+  if (w.key === 'bazooka') spawnProjectile(Object.assign(base, { type: 'rocket', grav: w.grav, contact: true }));
+  else if (w.key === 'grenade') spawnProjectile(Object.assign(base, { type: 'grenade', grav: w.grav, bounce: w.bounce, fuse: w.fuse }));
+  else if (w.key === 'molotov') spawnProjectile(Object.assign(base, { type: 'molotov', grav: w.grav, contact: true, armAt: 0.05 }));
+  else if (w.key === 'cluster') spawnProjectile(Object.assign(base, { type: 'cluster', grav: w.grav, bounce: w.bounce, fuse: w.fuse }));
   broadcast({ t: 'fx', k: w.key === 'bazooka' ? 'launch' : 'throw', x: sx, y: sy, a: ang });
 }
 

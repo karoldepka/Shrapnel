@@ -4,7 +4,6 @@
 // Every minute or so something happens for a few seconds: a meteor shower, low gravity, a blackout,
 // a frenzy (more damage, faster reloads) or, in Harvester, a crystal rush.
 const EVENTS = { meteor: { dur: 16 }, lowgrav: { dur: 20 }, dark: { dur: 22 }, frenzy: { dur: 15 }, rush: { dur: 14, harvest: true } };
-const BASE_GRAVITY = C.GRAVITY;
 let event = null, nextEventAt = 0, lastEventK = '';
 function scheduleEvent() {
   const every = Number(process.env.EVENT_EVERY); // testing: a fixed gap in seconds
@@ -19,11 +18,11 @@ function startEvent() {
   const k = kinds[(Math.random() * kinds.length) | 0];
   event = { k, until: now() + EVENTS[k].dur * 1000, acc: 0 };
   lastEventK = k;
-  if (k === 'lowgrav') C.GRAVITY = BASE_GRAVITY * 0.45;
+  if (k === 'lowgrav') C.GRAVITY = C.BASE_GRAVITY * 0.45;
   broadcast({ t: 'event', k, d: EVENTS[k].dur });
 }
 function endEvent(quiet) {
-  C.GRAVITY = BASE_GRAVITY;
+  C.GRAVITY = C.BASE_GRAVITY;
   event = null;
   if (!quiet) broadcast({ t: 'event', k: null });
   scheduleEvent();

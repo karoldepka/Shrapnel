@@ -7,6 +7,7 @@ let seed, terrain, carves, style = -1, mapStart = Date.now();
 let cfg = S.cleanSettings({});
 let mode = cfg.mode;
 let wOff = S.weaponsOff(cfg); // per weapon index: switched off in the settings
+S.applyTuning(cfg.tune);
 const GEM_GRAB = 50;   // pickup distance from a player's centre
 const BIG_GRAB = 72; // big crystals are easier to grab
 // loose crystals closer than cfg.magnet px fly to the player (big ones from 1.4x further); 0 = off
@@ -45,6 +46,8 @@ function applySettings(msg) {
   const timeChanged = next.time !== cfg.time, filterChanged = next.filter !== cfg.filter;
   cfg = next;
   wOff = S.weaponsOff(cfg);
+  S.applyTuning(cfg.tune);
+  if (event && event.k === 'lowgrav') C.GRAVITY = C.BASE_GRAVITY * 0.45;
   if (event && String(cfg.evoff || '').split(',').includes(event.k)) endEvent(); // switched off while running
   for (const p of players.values()) if (wOff[p.weapon]) { p.laserOn = false; p.flameOn = false; p.defOn = false; }
   if (timeChanged) {

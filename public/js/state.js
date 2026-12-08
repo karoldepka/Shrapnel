@@ -2,7 +2,7 @@
 // the camera, input state, DOM handles and the canvas size.
 'use strict';
 
-const { C, WEAPONS, STYLES, SETTINGS, cleanSettings, weaponsOff, Terrain, Phys, hash2, fbm, valueNoise } = window.Shared;
+const { C, WEAPONS, STYLES, SETTINGS, cleanSettings, weaponsOff, TUNABLES, applyTuning, Terrain, Phys, hash2, fbm, valueNoise } = window.Shared;
 let theme = THEMES.meadow;
 let lastDigSfx = 0, lastRemoteDigSfx = 0, lastRicSfx = 0;
 const DIG_R = 10; // must match DIG_RADIUS in server.js
@@ -14,7 +14,6 @@ const armors = new Map();
 const powerups = new Map(), barrels = new Map(), sentries = new Map(), rollers = new Map();
 let leaderId = 0; // wears the crown
 let windNow = 0, slowMo = 0;
-const BASE_G = C.GRAVITY;
 let curEvent = null; // { k, until (game time) }
 let paused = null, pausedLeft = 0; // name of who paused the game (everything stops for everyone); round time left then
 const flashes = []; // recent explosions, as light sources in a blackout
@@ -23,7 +22,7 @@ function setEvent(k, left) {
     if (!curEvent || curEvent.k !== k) curEvent = { k, until: time + left };
     else curEvent.until = time + left;
   } else curEvent = null;
-  C.GRAVITY = curEvent && curEvent.k === 'lowgrav' ? BASE_G * 0.45 : BASE_G;
+  C.GRAVITY = curEvent && curEvent.k === 'lowgrav' ? C.BASE_GRAVITY * 0.45 : C.BASE_GRAVITY;
 }
 const flags = [];
 const teamScore = [0, 0];

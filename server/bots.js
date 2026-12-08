@@ -59,12 +59,14 @@ const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
 let WIND = 0; // current wind (px/s²), refreshed every tick: bots aim with it
 function simShot(T, ox, oy, ang, speed, w, tgt, self) {
   const contact = w.key === 'bazooka' || w.key === 'molotov';
+  let bouncesLeft = contact ? w.bounces || 0 : 0; // tuned to bounce off the terrain before going off
+  const grav = w.grav ?? 1, e = 1 + (w.bounce ?? 0.45);
   let x = ox + Math.cos(ang) * (R + 4), y = oy + Math.sin(ang) * (R + 4);
   if (T.solid(x, y)) return null;
   let vx = Math.cos(ang) * speed, vy = Math.sin(ang) * speed;
   const dt = 1 / 60, maxT = w.fuse || 3;
   for (let t = 0; t < maxT; t += dt) {
-    vy += C.GRAVITY * dt;
+    vy += C.GRAVITY * grav * dt;
     vx += WIND * dt;
     const steps = Math.max(1, Math.ceil((Math.hypot(vx, vy) * dt) / 3));
     for (let i = 0; i < steps; i++) {
@@ -74,10 +76,10 @@ function simShot(T, ox, oy, ang, speed, w, tgt, self) {
         if (t > 0.25 && Math.hypot(nx - self.x, ny - self.y) < R + 3) return null;
       }
       if (T.solid(nx, ny)) {
-        if (contact) return { x: nx, y: ny, d: Math.hypot(nx - tgt.x, ny - tgt.y) };
+        if (contact && bouncesLeft-- <= 0) return { x: nx, y: ny, d: Math.hypot(nx - tgt.x, ny - tgt.y) };
         const n = T.normalAt(nx, ny, 4);
         const vn = vx * n.x + vy * n.y;
-        if (vn < 0) { vx -= 1.45 * vn * n.x; vy -= 1.45 * vn * n.y; vx *= 0.85; vy *= 0.85; }
+        if (vn < 0) { vx -= e * vn * n.x; vy -= e * vn * n.y; if (!contact) { vx *= C.PROJ_BOUNCE_KEEP; vy *= C.PROJ_BOUNCE_KEEP; } }
         break;
       }
       x = nx; y = ny;
@@ -255,8 +257,9 @@ module.exports = function createBots(api) {
       for (const q of api.players.values()) {
         if (q === p || !q.alive || !q.joined || (ctf && q.team === p.team)) continue;
         const d = Math.hypot(q.x - b.x, q.y - b.y);
-        if (q.pw === 'gh' && d > 140) continue; // a Ghost is only noticed up close
-        if (dark && d > 260) continue; // blackout: only what's near
+        if (d > C.BOT_SIGHT) continue; // out of sight range
+        if (q.pw === 'gh' && d > C.BOT_SIGHT_GHOST) continue; // a Ghost is only noticed up close
+        if (dark && d > C.BOT_SIGHT_DARK) continue; // blackout: only what's near
         const vis = !T.raycast(b.x, b.y, q.x, q.y, R + 2, R + 2);
         const s = d * (vis ? 1 : 1.5) * (q.bot ? 1.15 : 1);
         if (s < bs) { bs = s; best = q; }

@@ -41,6 +41,53 @@ function choiceInput(choices, opts) {
 }
 const lossFmt = (v) => (Number(v) < 0 ? String(-v) : v + '%');
 const lossParse = (t) => { t = t.trim(); if (!t) return ''; return t.endsWith('%') ? String(parseFloat(t)) : String(-Math.abs(parseFloat(t))); };
+// Tuning: every number in the game, grouped (player & world, then each weapon). Empty = the default,
+// which shows as the placeholder; changed ones are highlighted. A search box finds e.g. "bounce".
+function tuneEditor(d) {
+  const top = document.createElement('div'); top.className = 'tunetop';
+  const search = document.createElement('input'); search.type = 'text'; search.placeholder = 'Search, e.g. bounce, gravity, shotgun';
+  const count = document.createElement('span'); count.className = 'tunecount';
+  const reset = document.createElement('button'); reset.type = 'button'; reset.className = 'small'; reset.textContent = 'Reset tuning';
+  top.append(search, count, reset); d.appendChild(top);
+  const fields = [], groups = new Map();
+  for (const t of TUNABLES) {
+    let g = groups.get(t.group);
+    if (!g) {
+      const det = document.createElement('details'); det.className = 'tunegrp';
+      const sum = document.createElement('summary'); sum.textContent = t.group; det.appendChild(sum);
+      const grid = document.createElement('div'); grid.className = 'tunegrid'; det.appendChild(grid);
+      d.appendChild(det);
+      g = { det, sum, grid, name: t.group, fields: [] }; groups.set(t.group, g);
+    }
+    const row = document.createElement('label'); row.className = 'tunerow'; row.title = `${t.key} (default ${t.def}, ${t.min}–${t.max})`;
+    const name = document.createElement('span'); name.textContent = t.label;
+    const inp = document.createElement('input'); inp.type = 'text'; inp.inputMode = 'decimal'; inp.placeholder = String(t.def);
+    row.append(name, inp); g.grid.appendChild(row);
+    const f = { t, inp, row, g }; fields.push(f); g.fields.push(f);
+    inp.oninput = () => mark();
+  }
+  const changed = (f) => f.inp.value.trim() !== '' && Number(f.inp.value) !== f.t.def;
+  function mark() {
+    let n = 0;
+    for (const f of fields) { const c = changed(f); f.inp.classList.toggle('tchg', c); if (c) n++; }
+    for (const g of groups.values()) { const c = g.fields.filter(changed).length; g.sum.textContent = g.name + (c ? ` (${c} changed)` : ''); }
+    count.textContent = n ? `${n} changed` : 'all default';
+  }
+  search.oninput = () => {
+    const q = search.value.trim().toLowerCase();
+    for (const g of groups.values()) {
+      let any = false;
+      for (const f of g.fields) { const hit = !q || (f.t.label + ' ' + f.t.key + ' ' + g.name).toLowerCase().includes(q); f.row.style.display = hit ? '' : 'none'; any = any || hit; }
+      g.det.style.display = any ? '' : 'none';
+      if (q) g.det.open = any;
+    }
+  };
+  reset.onclick = () => { for (const f of fields) f.inp.value = ''; mark(); };
+  return {
+    get: () => Object.fromEntries(fields.filter(changed).map((f) => [f.t.key, Number(f.inp.value)])),
+    set: (v) => { v = v || {}; for (const f of fields) f.inp.value = v[f.t.key] !== undefined ? String(v[f.t.key]) : ''; mark(); },
+  };
+}
 function buildCfgForm(el, values) {
   el.innerHTML = '';
   const inputs = {};
@@ -55,6 +102,7 @@ function buildCfgForm(el, values) {
     const d = document.createElement('div');
     if (st.only) d.dataset.only = st.only;
     const l = document.createElement('label'); l.textContent = st.label; d.appendChild(l);
+    if (st.tune) { d.className = 'wlist'; d.removeChild(l); inputs[st.key] = tuneEditor(d); el.appendChild(d); continue; }
     if (st.list) { // on/off switches (weapons, events): a checkbox each, ticked = allowed
       d.className = 'wlist';
       const box = document.createElement('div'); box.className = 'wchecks';
@@ -120,6 +168,8 @@ function applyMatchInfo(m) {
   timeLimit = curCfg.time;
   deathLoss = curCfg.loss;
   wOff = weaponsOff(curCfg);
+  applyTuning(curCfg.tune); // the same numbers as the server, so your own movement matches
+  if (curEvent && curEvent.k === 'lowgrav') C.GRAVITY = C.BASE_GRAVITY * 0.45;
   if (wOff[me.weapon]) selectWeapon(me.weapon + 1, 1);
   roundEndAt = m.endsIn ? Date.now() + m.endsIn : 0;
 }

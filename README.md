@@ -100,6 +100,8 @@ Besides multi-kills and sprees, kills can earn **First blood** (the first kill o
 
 If you lose the connection, the game reconnects by itself and you keep your score (for 2 minutes). When the last player leaves, the server waits 45 s before it removes the bots and starts a new map, so a quick reload does not end the round.
 
+**Tuning**: the last settings section lists every number in the game (about 250): player movement and physics (gravity, walk and jump speed, air steering, drag, how much you bounce off the ground, jetpack thrust and fuel, rope length and climb speed, max health, respawn delay, jump pad launch...), bot sight range, and every weapon stat (damage, blast radius, reload, speed, fuse, spread, pellets, how strongly gravity pulls its shots, how bouncy they are, and how many times shots that normally blow up on contact bounce off the terrain first, e.g. a bouncing shotgun). Empty fields use the default (shown greyed); changed ones are highlighted, a search box finds them, and "Reset tuning" clears them all. The server and every player's game use the same numbers. Tuning is saved with the other settings, and goes into exported settings files.
+
 "Export" saves the settings, bot setup and key bindings as a JSON file (and copies it to the clipboard); "Import" loads one. When the time runs out, the player with the most crystals (Harvester) or kills (Deathmatch), or the team with more captures, wins.
 
 ## Bots
