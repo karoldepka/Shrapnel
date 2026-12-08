@@ -214,16 +214,17 @@ function drawHud() {
     ctx.fillStyle = '#fff'; ctx.fillRect(fx, fy - 7, 1, 8);
     ctx.fillStyle = TEAM_COLORS[f.team]; ctx.fillRect(fx + 1, fy - 7, 4, 4);
   }
-  // crystals: bright core with a black outline so they stand out on any terrain
+  // crystals: the same shapes as in the game (small: a tall rhombus, big: a cut gem with a flat top),
+  // bright with a thick black outline so they stand out on any terrain
+  ctx.lineJoin = 'round';
   for (const g of gems.values()) {
-    const gx = Math.round(mx + g.x * k), gy = Math.round(my + g.y * k);
-    if (g.v >= 3) { // big: a plus sign, so it differs by shape, not only colour
-      ctx.fillStyle = '#000'; ctx.fillRect(gx - 4, gy - 2, 8, 4); ctx.fillRect(gx - 2, gy - 4, 4, 8);
-      ctx.fillStyle = '#ff8cf7'; ctx.fillRect(gx - 3, gy - 1, 6, 2); ctx.fillRect(gx - 1, gy - 3, 2, 6);
-    } else {
-      ctx.fillStyle = '#000'; ctx.fillRect(gx - 2.5, gy - 2.5, 5, 5);
-      ctx.fillStyle = '#6ff4ff'; ctx.fillRect(gx - 1.5, gy - 1.5, 3, 3);
-    }
+    const gx = mx + g.x * k, gy = my + g.y * k, big = g.v >= 3, s = big ? 4.6 : 3.6;
+    const O = big
+      ? [[-s * 0.5, -s * 0.8], [s * 0.5, -s * 0.8], [s, -s * 0.15], [0, s * 0.95], [-s, -s * 0.15]]
+      : [[0, -s], [s * 0.7, 0], [0, s], [-s * 0.7, 0]];
+    ctx.beginPath(); O.forEach(([x, y], i) => (i ? ctx.lineTo(gx + x, gy + y) : ctx.moveTo(gx + x, gy + y))); ctx.closePath();
+    ctx.strokeStyle = '#000'; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.fillStyle = big ? '#ff8cf7' : '#6ff4ff'; ctx.fill();
   }
 
   if (winBanner) {

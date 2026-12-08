@@ -114,7 +114,33 @@ function bell(vol, f, dur, delay = 0, partials = BELL) {
   });
   noise(vol * 0.35, 0.02, 'highpass', Math.min(9000, f * 3), Math.min(6000, f * 2), 1, delay);
 }
+// a brassy note: detuned sawtooths through a lowpass that opens on the attack (like a lip buzz), with vibrato
+function brass(vol, f, dur, delay = 0) {
+  if (!actx || vol <= 0) return;
+  const t = actx.currentTime + delay;
+  const lp = actx.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = 1.5;
+  lp.frequency.setValueAtTime(f * 1.5, t); lp.frequency.linearRampToValueAtTime(f * 7, t + 0.06); lp.frequency.exponentialRampToValueAtTime(f * 3.5, t + dur);
+  const g = actx.createGain();
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.04); g.gain.setValueAtTime(vol * 0.85, t + Math.max(0.05, dur - 0.12)); g.gain.exponentialRampToValueAtTime(0.001, t + dur + 0.18);
+  const vib = actx.createOscillator(), vg = actx.createGain(); vib.frequency.value = 5.5; vg.gain.value = f * 0.006;
+  vib.connect(vg);
+  for (const det of [-6, 5]) {
+    const o = actx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = det;
+    vg.connect(o.frequency); o.connect(lp); o.start(t); o.stop(t + dur + 0.2);
+  }
+  vib.start(t); vib.stop(t + dur + 0.2);
+  lp.connect(g).connect(master);
+}
 const sfx = {
+  // you (or your team) won: a short fanfare, ta-ta-ta-taaa, ending on a big chord with a cymbal swell
+  fanfare() {
+    const N = { G4: 392, C5: 523.3, E5: 659.3, G5: 784, C6: 1046.5 };
+    [['G4', 0, 0.14], ['C5', 0.16, 0.14], ['E5', 0.32, 0.14], ['G5', 0.48, 0.32], ['E5', 0.82, 0.14], ['G5', 0.98, 0.9]].forEach(([n, d, l]) => brass(0.07, N[n], l, d));
+    [N.C5, N.E5, N.C6].forEach((f) => brass(0.045, f, 0.9, 0.98));
+    brass(0.06, 130.8, 1.3, 0.98); // low C under the last chord
+    thump(0.4, 90, 45, 0.4, 0.98);
+    noise(0.12, 1.6, 'highpass', 6000, 4000, 0.7, 0.98); // cymbal
+  },
   boom(x, y, big) {
     const v = volAt(x, y);
     noise(v * (big ? 1.1 : 0.45), big ? 1.1 : 0.35, 'lowpass', big ? 1800 : 3200, 50);

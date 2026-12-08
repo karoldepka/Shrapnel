@@ -19,12 +19,14 @@ const ACTIONS = [
   ['botDel', 'Remove a bot', ['KeyN']],
   ['help', 'Show / hide help', ['KeyH']],
   ['pause', 'Pause / resume (for everyone)', ['KeyP']],
-  ['keys', 'Key config (this menu)', ['KeyK']],
+  ['keys', 'Menu: settings and keys (also Esc)', ['KeyK', 'Backquote']],
   ['fullscreen', 'Fullscreen on/off', ['KeyV']],
 ];
 let binds = {};
 try { binds = JSON.parse(localStorage.getItem('shrapnel.keys') || '{}') || {}; } catch (e) { binds = {}; }
 for (const [id, , def] of ACTIONS) if (!Array.isArray(binds[id])) binds[id] = def.slice(0, 2);
+// saved key sets from before the second menu key existed get it too, if that key is free
+if (!binds.keys[1] && !Object.values(binds).some((b) => b.includes('Backquote'))) binds.keys[1] = 'Backquote';
 let codeToAction = {};
 function rebuildBinds() {
   codeToAction = {};
