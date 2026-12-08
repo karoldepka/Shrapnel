@@ -251,6 +251,29 @@ module.exports = function createBots(api) {
     return best;
   }
   // rock right over the head (a ceiling within ~70 px)?
+  // this build can dig, and digging isn't on hold after a failed attempt
+  const mayDig = (p) => (!p.mods || p.mods.dig > 0) && !(p.ai.noDig > 0);
+  // brick or steel right in front of the bot in direction a (just past its body)
+  const hardAhead = (T, b, a) => [R + 5, R + 9, R + 13].some((d) => { const x = b.x + Math.cos(a) * d, y = b.y + Math.sin(a) * d; return T.solid(x, y) && T.matAt(x, y) >= 1; });
+  // give up digging for a few seconds (and drop a crystal that can't be dug out from here)
+  function stopDigging(p, b, secs) {
+    const ai = p.ai;
+    p.digOn = false; ai.digT = 0; ai.digUp = null; ai.noDig = secs; ai.digWatch = null;
+    if (ai.gem && ai.gem.embedded) { (ai.badGems || (ai.badGems = new Map())).set(ai.gem.id, api.now() + 10000); ai.gem = null; }
+    ai.thinkT = 0; b.jumpQueued = 0.15;
+  }
+  // the nearest spot along the ceiling (side `pref` first) with open air going up: where to go round it
+  function findGap(T, b, pref) {
+    const y = b.y - R - 6;
+    for (let d = 16; d <= 420; d += 12) {
+      for (const sd of [pref, -pref]) {
+        const x = b.x + sd * d;
+        if (x < 30 || x > C.MAP_W - 30) continue;
+        if (!T.solid(x, y) && !T.solid(x, y - 24) && !T.solid(x, y - 48)) return x;
+      }
+    }
+    return null;
+  }
   function ceilingAbove(T, b) {
     for (let yy = b.y - R - 3; yy > b.y - R - 70; yy -= 4) if (T.solid(b.x, yy)) return true;
     return false;
@@ -528,8 +551,8 @@ module.exports = function createBots(api) {
       if (ai.gem && ai.gem.dead) ai.gem = null;
       // close to a buried crystal: tunnel straight to it (digging pushes the bot forward)
       const gemD = ai.gem ? Math.hypot(ai.gem.x - b.x, ai.gem.y - b.y) : 1e9;
-      p.digOn = !tgt && !!ai.gem && ai.gem.embedded && gemD < DIG_REACH && b.rope.state === 0;
-      if (p.digOn && hardOnLine(T, b.x, b.y, ai.gem.x, ai.gem.y, 40)) { // steel right ahead: give up on this crystal for a while
+      p.digOn = !tgt && !!ai.gem && ai.gem.embedded && gemD < DIG_REACH && b.rope.state === 0 && mayDig(p);
+      if (p.digOn && (hardOnLine(T, b.x, b.y, ai.gem.x, ai.gem.y, 40) || hardAhead(T, b, Math.atan2(ai.gem.y - b.y, ai.gem.x - b.x)))) { // brick or steel right ahead: give up on this crystal for a while
         p.digOn = false;
         (ai.badGems || (ai.badGems = new Map())).set(ai.gem.id, api.now() + 8000);
         ai.gem = null; ai.thinkT = 0;
@@ -587,9 +610,9 @@ module.exports = function createBots(api) {
     const upward = goal && gdy < -60;
     if (!ai.digT) {
       let up = null;
-      if (upward && r.state === 0 && !ai.pending && !p.digOn && (b.grounded || ai.digUp) && (p.mods ? p.mods.dig > 0 : true) && ceilingAbove(T, b)) {
+      if (upward && r.state === 0 && !ai.pending && !p.digOn && (b.grounded || ai.digUp) && mayDig(p) && ceilingAbove(T, b)) {
         const ux = Math.max(-0.65, Math.min(0.65, gdx / -gdy));
-        if (!hardOnLine(T, b.x, b.y - R, b.x + ux * 90, b.y - 90, 30)) up = { x: ux };
+        if (!hardOnLine(T, b.x, b.y - R, b.x + ux * 90, b.y - 90, 30) && !hardAhead(T, b, Math.atan2(-1, ux))) up = { x: ux };
       }
       ai.digUp = up; // (keeps going up the shaft while there's still rock above; else done)
       if (up) { ai.digT = 1.2; ai.digToGoal = false; ai.noProg = 0; }
@@ -597,7 +620,7 @@ module.exports = function createBots(api) {
     if ((vertical || ai.noProg > 2) && r.state === 0 && !ai.digT && !ai.pending && !p.digOn && !(hopReach && (ai.jumps || 0) < 2)) {
       if (gdy < -60 && b.grounded && tryRope(T, p, b, gdx >= 0 ? 1 : -1, false)) ai.noProg = 0;
       else if (airGoal && (b.jetFuel ?? 1) > 0.2) ai.noProg = 0; // the jetpack below takes it up
-      else if ((b.grounded || ai.noProg > 2) && !hardOnLine(T, b.x, b.y, goal.x, goal.y, 45)) { ai.digT = 1.3; ai.digToGoal = true; ai.noProg = 0; }
+      else if ((b.grounded || ai.noProg > 2) && mayDig(p) && !hardOnLine(T, b.x, b.y, goal.x, goal.y, 45) && !hardAhead(T, b, Math.atan2(goal.y - b.y, goal.x - b.x))) { ai.digT = 1.3; ai.digToGoal = true; ai.noProg = 0; }
       else if (tryRope(T, p, b, gdx >= 0 ? 1 : -1, false)) ai.noProg = 0; // steel in the way: go over it
       else { ai.noProg = 0; ai.wander = null; ai.goal = null; ai.thinkT = 0; } // unreachable from here: rethink
     }
@@ -636,8 +659,8 @@ module.exports = function createBots(api) {
           if (ai.stuckT > 0.2) b.jumpQueued = 0.15;
           // still blocked after jumping: tunnel through, and if that doesn't help, rope over
           // (not into steel: jump or rope over that instead)
-          if (ai.stuckT > 0.45 && !ai.digT && !hardOnLine(T, b.x, b.y - 2, b.x + dir * 40, b.y - 6)) { ai.digT = 1.2; ai.digDir = dir; ai.digToGoal = false; }
-          else if (ai.stuckT > 0.45 && !ai.digT && ai.stuckT < 0.5) tryRope(T, p, b, dir, false);
+          if (ai.stuckT > 0.45 && !ai.digT && mayDig(p) && !hardOnLine(T, b.x, b.y - 2, b.x + dir * 40, b.y - 6) && !hardAhead(T, b, dir > 0 ? -0.2 : Math.PI + 0.2)) { ai.digT = 1.2; ai.digDir = dir; ai.digToGoal = false; }
+          else if (ai.stuckT > 0.45 && !ai.digT && (ai.stuckT < 0.5 || ai.stuckT % 0.6 < dt)) tryRope(T, p, b, dir, false); // can't dig through: rope over
           if (ai.stuckT > 1.8) { tryRope(T, p, b, dir, false); ai.stuckT = 0; }
         }
         if (want && (Math.abs(gdx) > 500 || ai.far) && Math.random() < dt * (ai.far ? 1.5 : 0.8)) tryRope(T, p, b, want, false); // swing along on long trips
@@ -651,7 +674,7 @@ module.exports = function createBots(api) {
       ai.digT = Math.max(0, ai.digT - dt);
       // hit steel while digging: stop and get round it another way
       const da = ai.digUp ? Math.atan2(-1, ai.digUp.x) : ai.digToGoal && goal ? Math.atan2(goal.y - b.y, goal.x - b.x) : ai.digDir > 0 ? -0.2 : Math.PI + 0.2;
-      if (T.matAt(b.x + Math.cos(da) * (R + 6), b.y + Math.sin(da) * (R + 6)) >= 1) { ai.digT = 0; b.jumpQueued = 0.15; }
+      if (hardAhead(T, b, da)) stopDigging(p, b, 2.5);
     }
     if (ai.digT > 0) {
       if (!ai.pending) {
@@ -694,12 +717,43 @@ module.exports = function createBots(api) {
     if (!jet && b.vy > 80 && b.rope.state !== 2 && fuel > 0.05 && deadlyBelow(T, b.x, b.y + 20)) jet = true;
     if (escaping && ai.escapeT > 0.6 && fuel > 0.3 && b.rope.state === 0) jet = true;
     if (ai.leap > 0) { ai.leap -= dt; if (!b.grounded && fuel > 0.05 && b.rope.state === 0) jet = true; } // jumping a gap
+    // head against a ceiling while jetting up: dig up through it if it's soil; if it's brick or steel, slide
+    // along under it to the nearest gap and go up there; with no gap anywhere near, pick another goal
+    if (ai.detour) {
+      ai.detour.t -= dt;
+      if (ai.detour.t <= 0 || Math.abs(ai.detour.x - b.x) < 12) ai.detour = null;
+      else if (!p.digOn && b.rope.state === 0) dir = Math.sign(ai.detour.x - b.x);
+    }
+    const capped = jet && b.rope.state === 0 && !p.digOn && b.vy > -25 && T.solid(b.x, b.y - R - 4);
+    ai.capT = capped ? (ai.capT || 0) + dt : 0;
+    if (ai.capT > 0.35 && !ai.detour) {
+      ai.capT = 0;
+      if (mayDig(p) && !hardAhead(T, b, -Math.PI / 2)) { ai.digUp = { x: 0 }; ai.digT = 1.2; ai.digToGoal = false; }
+      else {
+        const gx = findGap(T, b, Math.sign(gdx) || 1);
+        if (gx !== null) { ai.detour = { x: gx, t: 2.5 }; dir = Math.sign(gx - b.x); }
+        else {
+          if (ai.gem) { (ai.badGems || (ai.badGems = new Map())).set(ai.gem.id, api.now() + 10000); ai.gem = null; }
+          ai.goal = null; ai.wander = null; ai.thinkT = 0; jet = false;
+        }
+      }
+    }
     ai.jetting = jet;
     p.jet = jet;
     const input = { dir, up, down: false, jet, haste: p.pw === 'ha' };
     Phys.stepBody(T, b, input, dt / 2);
     Phys.stepBody(T, b, input, dt / 2);
     if (p.digOn) Phys.digMove(T, b, p.aim, dt);
+    // digging that gets nowhere (brick, steel, or too slow a digger): stop, and don't dig again for a bit
+    if (ai.noDig > 0) ai.noDig -= dt;
+    if (p.digOn) {
+      const w = ai.digWatch || (ai.digWatch = { x: b.x, y: b.y, t: 0 });
+      w.t += dt;
+      if (w.t > 1.5) {
+        if (Math.hypot(b.x - w.x, b.y - w.y) < 10) stopDigging(p, b, 3);
+        else ai.digWatch = { x: b.x, y: b.y, t: 0 };
+      }
+    } else ai.digWatch = null;
 
     p.x = b.x; p.y = b.y; p.vx = b.vx; p.vy = b.vy;
     if (process.env.BOT_DEBUG) { // BOT_DEBUG=1: log what a bot that hasn't moved for 6 s is up to

@@ -231,8 +231,6 @@ function drawHud() {
   ctx.fillRect(mx, my + C.WATER_Y * k, mmW, mmH - C.WATER_Y * k);
   ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 1;
   ctx.strokeRect(mx + cam.x * k, my + cam.y * k, (W / zoom) * k, (H / zoom) * k);
-  if (!(curEvent && curEvent.k === 'dark')) for (const r of remotes.values()) if (r.alive && r.pw !== 'gh') { ctx.fillStyle = r.color; ctx.fillRect(mx + r.x * k - 2, my + r.y * k - 2, 4, 4); } // not in a blackout, nor Ghosts
-  if (me.alive) { ctx.fillStyle = '#fff'; ctx.fillRect(mx + me.x * k - 3, my + me.y * k - 3, 6, 6); ctx.fillStyle = me.color; ctx.fillRect(mx + me.x * k - 2, my + me.y * k - 2, 4, 4); }
   ctx.fillStyle = '#ff6b6b';
   for (const c of crates.values()) ctx.fillRect(mx + c.x * k - 1.5, my + c.y * k - 1.5, 3, 3);
   ctx.fillStyle = '#9aa4b2';
@@ -263,6 +261,18 @@ function drawHud() {
     ctx.beginPath(); O.forEach(([x, y], i) => (i ? ctx.lineTo(gx + x, gy + y) : ctx.moveTo(gx + x, gy + y))); ctx.closePath();
     ctx.strokeStyle = '#000'; ctx.lineWidth = 2.4; ctx.stroke();
     ctx.fillStyle = big ? '#ff8cf7' : '#6ff4ff'; ctx.fill();
+  }
+  // players on top: a colour square in a black outline (you: a white ring inside it)
+  if (!(curEvent && curEvent.k === 'dark')) for (const r of remotes.values()) if (r.alive && r.pw !== 'gh') { // not in a blackout, nor Ghosts
+    const px = Math.round(mx + r.x * k), py = Math.round(my + r.y * k);
+    ctx.fillStyle = '#000'; ctx.fillRect(px - 3.5, py - 3.5, 7, 7);
+    ctx.fillStyle = r.color; ctx.fillRect(px - 2.5, py - 2.5, 5, 5);
+  }
+  if (me.alive) {
+    const px = Math.round(mx + me.x * k), py = Math.round(my + me.y * k);
+    ctx.fillStyle = '#000'; ctx.fillRect(px - 5, py - 5, 10, 10);
+    ctx.fillStyle = '#fff'; ctx.fillRect(px - 4, py - 4, 8, 8);
+    ctx.fillStyle = me.color; ctx.fillRect(px - 2.5, py - 2.5, 5, 5);
   }
 
   if (winBanner) {
