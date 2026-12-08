@@ -78,7 +78,9 @@ function handleFire(p, msg) {
   const tx = isFinite(msg.mx) ? Number(msg.mx) : p.cursorX ?? ox, ty = isFinite(msg.my) ? Number(msg.my) : p.cursorY ?? oy;
   if (w.key === 'rail') { fireRail(p, w, sx, sy, dx, dy); return; }
   if (w.key === 'bubble') { p.bubbleUntil = t + w.dur * 1000; broadcast({ t: 'fx', k: 'bubble', id: p.id, x: Math.round(p.x), y: Math.round(p.y) }); return; }
-  if (w.key === 'deflector') return; // held: see the 'shield' message
+  if (w.hold) return; // deflector / scutum: held, see the 'shield' message
+  if (w.key === 'berserk') { startBerserk(p, w); return; }
+  if (w.key === 'lance') { startLance(p, w, ang); return; }
   if (w.key === 'tesla') { fireTesla(p, w, sx, sy, ang); return; }
   if (w.key === 'teleport') { teleport(p, w, tx, ty); return; }
   if (w.key === 'airstrike') {

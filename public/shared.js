@@ -109,6 +109,13 @@
     // burns `fireLife` s, hurts `fireDps` and sets you burning for `burn` s
     { key: 'napalm', name: 'Napalm', charge: true, minSpeed: 220, maxSpeed: 680, cooldown: 6, radius: 12, damage: 14, blobs: 34, spread: 650, fireLife: 9, fireDps: 24, burn: 4 },
     { key: 'deflector', name: 'Deflector', short: 'Deflect', charge: false, hold: true, cooldown: 0, duration: 3.5, recharge: 5, arc: 1.05, radius: 20, cost: 0.06 },
+    // Berserker: for `dur` s you heal `regen` HP/s and your damage grows by `rage` (5%) every second
+    { key: 'berserk', name: 'Berserker', short: 'Berserk', charge: false, cooldown: 25, dur: 10, regen: 5, rage: 0.05 },
+    // the same as the Deflector (shares its energy), but a Roman scutum: red, curved, with a brass boss
+    { key: 'scutum', name: 'Centurion Shield', short: 'Scutum', charge: false, hold: true, cooldown: 0, duration: 3.5, recharge: 5, arc: 1.05, radius: 20, cost: 0.06 },
+    // Hussar charge: lower the lance and rush forward for `dur` s at `speed`; everyone the lance or your body
+    // touches on the way takes `damage` (once each per charge) and is thrown aside
+    { key: 'lance', name: 'Hussar Charge', short: 'Lance', charge: false, cooldown: 5, dur: 0.85, speed: 540, damage: 60, reach: 17, knock: 430 },
   ];
   // How each weapon's projectiles fly: grav = share of gravity, bounce = how bouncy off the terrain
   // (0..1), bounces = times a shot that blows up on contact bounces off the terrain first, life = seconds.
@@ -259,8 +266,8 @@
     ['Guns', ['shotgun', 'mg', 'sniper', 'rail', 'ricochet', 'boomerang', 'caltrops']],
     ['Energy', ['laser', 'tesla']],
     ['Fire', ['flame', 'molotov', 'napalm']],
-    ['Shields', ['bubble', 'deflector']],
-    ['Utility', ['teleport', 'mudball']],
+    ['Shields', ['bubble', 'deflector', 'scutum']],
+    ['Utility', ['teleport', 'mudball', 'berserk', 'lance']],
   ];
   const SETTINGS = [
     { key: 'mode', label: 'Mode', def: 'dm', map: true, ch: [['dm', 'Deathmatch'], ['harvest', 'Harvester (crystals)'], ['thv', 'Team Harvester (teams)'], ['ctf', 'Capture the flag (teams)'], ['koth', 'King of the Hill'], ['dom', 'Domination (teams)']] },
@@ -1439,6 +1446,9 @@
     const g = b.jumpLock <= 0 && !jetting ? groundContact(T, b) : null;
     b.grounded = !!g;
     const hz = input.haste ? C.HASTE : 1, hs = hz * mod(b, 'speed'); // Haste power-up; and the build's speed
+    // Hussar charge: while lanceT runs the body rushes along lanceDir (±1) whatever the keys say
+    const lance = b.lanceT > 0 ? b.lanceDir : 0;
+    if (lance) b.lanceT -= dt;
     if (jetting) {
       b.jetFuel = Math.max(0, b.jetFuel - dt / (C.JET_TIME * mod(b, 'jet') * hz));
       b.jetIdle = 0;
@@ -1480,10 +1490,11 @@
         // walk along the surface tangent; no gravity while standing, so gentle slopes don't slide
         const tx = -g.ny, ty = g.nx;
         const cur = b.vx * tx + b.vy * ty;
-        const nv = cur + (dir * C.WALK_SPEED * hs - cur) * Math.min(1, dt * (dir ? C.WALK_ACCEL : C.WALK_STOP));
+        const want = lance ? lance * b.lanceSpeed : dir * C.WALK_SPEED * hs;
+        const nv = cur + (want - cur) * Math.min(1, dt * (lance ? 10 : dir ? C.WALK_ACCEL : C.WALK_STOP));
         b.vx = tx * nv; b.vy = ty * nv;
         walking = true;
-        if (dir) b.walkPhase += dt * 14 * hs;
+        if (dir || lance) b.walkPhase += dt * (lance ? 30 : 14 * hs);
       }
     } else if (attached) {
       b.vx += dir * C.SWING_ACCEL * dt;
@@ -1491,6 +1502,7 @@
       b.vx += dir * C.AIR_ACCEL * hs * dt;
     }
 
+    if (lance && !walking) b.vx += (lance * b.lanceSpeed - b.vx) * Math.min(1, dt * 4);
     if (!walking) b.vy += C.GRAVITY * dt;
     const drag = attached ? C.ROPE_DRAG : C.AIR_DRAG;
     b.vx *= 1 - drag * dt; b.vy *= 1 - drag * dt;
@@ -1578,7 +1590,7 @@
     { key: 'regen', name: 'Health regen', desc: '2 HP/s at 10 points, starting 4 s after you were last hurt' },
   ];
   const STAT_DEF = 10;
-  const WEAPON_COST = { bazooka: 3, grenade: 3, shotgun: 3, cluster: 3, missile: 4, laser: 4, mg: 3, flame: 3, sniper: 4, rockets: 3, molotov: 2, mine: 2, sticky: 2, rail: 4, airstrike: 4, drill: 3, boomerang: 2, vortex: 3, tesla: 3, teleport: 3, dynamite: 2, mudball: 1, ricochet: 2, hopper: 2, caltrops: 1, bubble: 3, napalm: 3, deflector: 3 };
+  const WEAPON_COST = { bazooka: 3, grenade: 3, shotgun: 3, cluster: 3, missile: 4, laser: 4, mg: 3, flame: 3, sniper: 4, rockets: 3, molotov: 2, mine: 2, sticky: 2, rail: 4, airstrike: 4, drill: 3, boomerang: 2, vortex: 3, tesla: 3, teleport: 3, dynamite: 2, mudball: 1, ricochet: 2, hopper: 2, caltrops: 1, bubble: 3, napalm: 3, deflector: 3, scutum: 3, berserk: 3, lance: 3 };
   const weaponCost = (i) => WEAPON_COST[WEAPONS[i].key] || 2;
   const buildPool = (matchOff) => BUILD_STATS.length * STAT_DEF + WEAPONS.reduce((s, w, i) => s + (matchOff && matchOff[i] ? 0 : weaponCost(i)), 0);
   const defaultBuild = () => Object.assign(Object.fromEntries(BUILD_STATS.map((s) => [s.key, STAT_DEF])), { woff: '' });

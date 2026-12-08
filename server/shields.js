@@ -51,7 +51,7 @@ function updateShields(dt) {
   const w = WEAPONS[DEFLECT];
   for (const p of players.values()) {
     if (p.defEnergy === undefined) p.defEnergy = 1;
-    if (!p.alive || p.weapon !== DEFLECT) p.defOn = false;
+    if (!p.alive || !(WEAPONS[p.weapon] && WEAPONS[p.weapon].hold)) p.defOn = false; // deflector or scutum
     if (p.defOn) {
       p.defIdle = 0;
       p.defEnergy = Math.max(0, p.defEnergy - dt / w.duration);

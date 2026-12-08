@@ -24,12 +24,45 @@ for (const c of COLORS) {
   colorsEl.appendChild(s);
 }
 
+// outfit picker: animated previews in the chosen colour
+const SKINS = ['Ninja', 'Winged Hussar', 'Centurion', 'Viking'];
+let chosenSkin = Math.min(SKINS.length - 1, Math.max(0, Number(localStorage.getItem('shrapnel.skin')) || 0));
+const skinsEl = document.getElementById('skins'), skinCards = [];
+SKINS.forEach((label, i) => {
+  const card = document.createElement('div');
+  card.className = 'skin' + (i === chosenSkin ? ' sel' : '');
+  const cv = document.createElement('canvas'); cv.width = 128; cv.height = 112;
+  const cap = document.createElement('span'); cap.textContent = label;
+  card.append(cv, cap);
+  card.onclick = () => { chosenSkin = i; skinCards.forEach((c, k) => c.el.classList.toggle('sel', k === i)); };
+  skinsEl.appendChild(card);
+  skinCards.push({ el: card, cx: cv.getContext('2d') });
+});
+const PREVIEW_W = Math.max(0, WEAPONS.findIndex((w) => w.key === 'shotgun')); // small gun, keeps the face visible
+function drawSkinPreviews() {
+  if (!joinEl.classList.contains('hidden')) {
+    const main = ctx;
+    for (let i = 0; i < skinCards.length; i++) {
+      ctx = skinCards[i].cx;
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, 128, 112);
+      ctx.setTransform(4, 0, 0, 4, 0, 0);
+      const run = Math.sin(time * 0.8) * 160; // sway back and forth to show the wings move
+      drawNinja(16, 17, chosenColor, -0.3, 1, PREVIEW_W, 0, time * 10, run, i);
+    }
+    ctx = main;
+  }
+  requestAnimationFrame(drawSkinPreviews);
+}
+requestAnimationFrame(drawSkinPreviews);
+
 playBtn.onclick = () => {
   initAudio();
   me.name = (nameEl.value || '').trim().slice(0, 16) || 'Ninja' + ((Math.random() * 100) | 0);
   me.color = chosenColor;
+  me.skin = chosenSkin;
   localStorage.setItem('shrapnel.name', nameEl.value.trim());
   localStorage.setItem('shrapnel.color', chosenColor);
+  localStorage.setItem('shrapnel.skin', String(chosenSkin));
   localStorage.setItem('shrapnel.bots', botsEl.value);
   localStorage.setItem('shrapnel.diff', document.getElementById('diff').value);
   localStorage.setItem('shrapnel.cfg', JSON.stringify(joinForm.get()));

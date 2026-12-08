@@ -61,6 +61,9 @@ Open http://localhost:3000. Other players on your network join with the `network
 - **Caltrops**: a fan of spikes that settle on the ground and hurt whoever steps on them.
 - **Bubble shield**: a bubble around you for 4 s (15 s cooldown). It swallows every shot that reaches it and takes 80% off all other damage. It stays up when you switch to another weapon.
 - **Deflector**: hold the button to raise a curved shield on the side you aim at. Shots that hit it fly off the way you are aiming, a bit faster, and count as yours (a deflected guided missile follows your cursor). It also blocks blasts (80% less damage and much less knockback), laser beams, railgun slugs, tesla arcs and flames from that side. You can't fire while holding it, and it drains an energy bar (3.5 s full, recharges in 5 s; every deflection costs a little extra).
+- **Centurion Shield**: works exactly like the Deflector (and shares its energy), but you raise a red Roman scutum with a brass boss. Centurion bots prefer it.
+- **Berserker**: 10 s of rage. You wear a bear mask, your eyes blink red, you heal 5 HP per second and your damage grows by 5% every second (+50% at the end). When the rage ends you keep that extra damage (your eyes stay red) until your next kill or until you die. Your current bonuses show in a **Bonus stats** box on the left. 25 s cooldown.
+- **Hussar Charge**: lower a lance and charge forward for under a second. Everyone the lance or your body runs into takes 60 damage (once per charge) and is thrown aside; a shield turned toward the charge blunts it to 20%. 5 s cooldown.
 
 Around the map:
 
@@ -74,6 +77,8 @@ Health crates parachute in now and then (+40 HP). Optional armor pickups (+50 ar
 ## Character
 
 On the join screen (under "Character") and in the Esc menu you build your character from a pool of points. Each stat scales with its points: 10 is the normal value, 0 takes it away, 30 is three times as much. There is no upper limit other than the points you have.
+
+The Outfit picker on the join screen only changes your look: Ninja, Winged Hussar (feathered wings, spiked helmet, moustache), Centurion (red cloak, crested brass helmet) or Viking (horned helmet, braided beard, round shield on the back). Bots pick one at random.
 
 - **Move speed**: walking, steering in the air and the jetpack's sideways push (0 = can't walk).
 - **Jetpack fuel**: seconds of thrust (0 = no jetpack).

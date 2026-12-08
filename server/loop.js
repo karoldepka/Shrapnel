@@ -16,6 +16,7 @@ setInterval(() => {
   if (bumped) for (const i of bumped) { const m = terrain.movers[i]; broadcast({ t: 'fx', k: 'clank', x: m.x, y: m.y }); }
   bots.update(dt);
   updateShields(dt);
+  updateLances();
   updateLasers(dt);
   updateHeat(dt);
   updateFires(dt);
@@ -34,6 +35,7 @@ setInterval(() => {
   updateEvents(dt);
   wind = windBase * (1 + 0.35 * Math.sin(t / 6000));
   updateRegen(dt);
+  updateBonuses(dt);
   gadgetFx();
   if (roundEndAt && t >= roundEndAt && !roundOverAt) finishRound(leader(), 'time');
   if (roundEndAt && !roundOverAt && !timeWarned && roundEndAt - t < 30000 && cfg.time >= 1) { timeWarned = true; broadcast({ t: 'near', time: 30 }); }

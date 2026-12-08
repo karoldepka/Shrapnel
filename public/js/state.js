@@ -40,7 +40,7 @@ const rand = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
+let ctx = canvas.getContext('2d'); // swapped briefly to draw the character previews on the join screen
 const joinEl = document.getElementById('join');
 const nameEl = document.getElementById('name');
 const playBtn = document.getElementById('play');

@@ -84,7 +84,7 @@ function startFire() {
     return;
   }
   if (w.hold) { // deflector: up while the button is held
-    if ((me.defEnergy ?? 1) > 0.1) { me.shielding = true; net({ t: 'shield', on: 1 }); sfx.shieldUp(me.x, me.y); }
+    if ((me.defEnergy ?? 1) > 0.1) { me.shielding = true; net({ t: 'shield', on: 1, w: me.weapon }); sfx.shieldUp(me.x, me.y); }
     return;
   }
   if (w.stream) { if ((me.fuel ?? 1) > 0.05) { me.flaming = true; net({ t: 'flame', on: 1 }); } return; }
@@ -113,4 +113,5 @@ function fire(power) {
   if (w.key === 'mg') { me.vx -= Math.cos(me.aim) * 5; shake = Math.max(shake, 1.2); }
   if (w.key === 'sniper') { me.vx -= Math.cos(me.aim) * 90; me.vy -= Math.sin(me.aim) * 60; shake = Math.max(shake, 5); }
   if (w.key === 'rockets') { me.vx -= Math.cos(me.aim) * 12; shake = Math.max(shake, 1.6); }
+  if (w.key === 'lance') { me.lanceT = w.dur; me.lanceDir = me.facing; me.lanceSpeed = w.speed; me.jumpLock = 0; shake = Math.max(shake, 2.5); }
 }

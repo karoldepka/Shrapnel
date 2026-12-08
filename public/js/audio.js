@@ -230,6 +230,11 @@ const sfx = {
   clank(x, y) { const v = volAt(x, y); bell(v * 0.12, 210, 0.4, 0, METAL); noise(v * 0.4, 0.12, 'lowpass', 1400, 200, 1.2); },
   shieldUp(x, y) { const v = volAt(x, y); noise(v * 0.18, 0.25, 'bandpass', 900, 2600, 3); bell(v * 0.06, 440, 0.3, 0, GLASS); },
   bubble(x, y) { const v = volAt(x, y); noise(v * 0.25, 0.5, 'bandpass', 500, 1800, 2); bell(v * 0.1, 523, 1.1, 0, GLASS); bell(v * 0.08, 784, 1.1, 0.05, GLASS); },
+  // a short bugle call over drumming hooves
+  charge(x, y) { const v = volAt(x, y); [392, 523, 659, 784].forEach((f, i) => bell(v * 0.09, f, i === 3 ? 0.5 : 0.16, i * 0.09, METAL)); for (let i = 0; i < 5; i++) thump(v * 0.25, 120, 60, 0.08, i * 0.11); },
+  lanceHit(x, y) { const v = volAt(x, y); thump(v * 0.7, 180, 45, 0.22); bell(v * 0.12, 330, 0.35, 0, METAL); noise(v * 0.4, 0.12, 'bandpass', 1800, 600, 1.5); },
+  // a deep growl rising into a shout
+  roar(x, y) { const v = volAt(x, y); thump(v * 0.6, 90, 55, 0.5); noise(v * 0.5, 0.7, 'bandpass', 180, 520, 3); noise(v * 0.25, 0.5, 'bandpass', 600, 1400, 4, 0.15); },
   shieldHit(x, y, bub) { const v = volAt(x, y); bell(v * 0.1, bub ? 988 : 1318, 0.25, 0, bub ? GLASS : METAL); noise(v * 0.2, 0.06, 'highpass', 3000, 1500); },
   armor(x, y) { const v = volAt(x, y); bell(v * 0.15, 660, 0.5, 0, METAL); noise(v * 0.25, 0.15, 'bandpass', 1200, 2400, 2); },
   // hit marker: a short dry tick, brighter for big hits, a deeper knock on a kill

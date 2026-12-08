@@ -21,7 +21,7 @@ function connect() {
   ws.onopen = () => {
     connected = true;
     statusEl.textContent = 'Generating terrain…';
-    net({ t: 'join', name: me.name, color: me.color, bots: Number(botsEl.value), diff: document.getElementById('diff').value, cfg: withMyBuild(joinForm.get()), tok: sessionTok, build: myBuild });
+    net({ t: 'join', name: me.name, color: me.color, skin: me.skin, bots: Number(botsEl.value), diff: document.getElementById('diff').value, cfg: withMyBuild(joinForm.get()), tok: sessionTok, build: myBuild });
   };
   ws.onmessage = (ev) => {
     let m;
@@ -73,7 +73,7 @@ function handle(m) {
       statusEl.textContent = '';
       break;
     case 'spawn':
-      me.x = m.x; me.y = m.y; me.vx = 0; me.vy = 0;
+      me.x = m.x; me.y = m.y; me.vx = 0; me.vy = 0; me.lanceT = 0; me.bz = 0; me.bd = 0;
       takeBuild(); // your character build is taken at each spawn
       me.alive = true; me.hp = Math.max(1, Math.round(me.maxHp * me.mods.start)); me.drownSent = false; me.jetFuel = 1; me.jetting = false;
       me.charging = false; me.charge = 0;
@@ -289,6 +289,7 @@ function onSnap(m) {
       me.defEnergy = p.se ?? 1;
       if (me.shielding && p.se <= 0) stopLaser();
       me.bubble = p.sb || 0;
+      me.bz = p.bz || 0; me.bd = p.bd || 0;
       if (!p.al && me.alive && time - me.deadAt > 0.5) { /* server says dead; kill msg will follow */ }
       continue;
     }
@@ -296,10 +297,10 @@ function onSnap(m) {
     let r = remotes.get(p.id);
     if (!r) { r = { id: p.id, x: p.x, y: p.y, walkPhase: 0 }; remotes.set(p.id, r); }
     const wasDead = !r.alive;
-    r.name = p.n; r.color = p.c; r.alive = !!p.al; r.hp = p.hp; r.maxHp = p.mh || C.MAX_HP;
+    r.name = p.n; r.color = p.c; r.skin = p.sk || 0; r.alive = !!p.al; r.hp = p.hp; r.maxHp = p.mh || C.MAX_HP;
     r.tx = p.x; r.ty = p.y; r.tvx = p.vx; r.tvy = p.vy; r.t = nowT;
     r.aim = p.a; r.weapon = p.w; r.charge = p.ch; r.facing = p.f; r.rope = p.r; r.kills = p.k; r.deaths = p.d; r.beam = p.lz; r.gems = p.gm || 0; r.hill = p.kh || 0; r.flaming = !!p.fl; r.jet = !!p.jt; r.burning = !!p.bn;
-    r.team = p.tm ?? -1; r.armor = p.am || 0; r.bot = !!p.b; r.pw = p.pw || 0; r.bubble = p.sb || 0; r.def = !!p.sd;
+    r.team = p.tm ?? -1; r.armor = p.am || 0; r.bot = !!p.b; r.pw = p.pw || 0; r.bubble = p.sb || 0; r.def = !!p.sd; r.lance = p.ln || 0; r.bz = p.bz || 0; r.bd = p.bd || 0;
     if (wasDead && r.alive) { r.x = p.x; r.y = p.y; }
   }
   for (const id of remotes.keys()) if (!seen.has(id)) remotes.delete(id);

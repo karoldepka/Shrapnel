@@ -56,7 +56,7 @@ function spawnPlayer(p) {
   p.lastHitBy = 0;
   p.spawnedAt = now();
   p.streak = 0;
-  p.bubbleUntil = 0; p.defOn = false; p.defEnergy = 1;
+  p.bubbleUntil = 0; p.defOn = false; p.defEnergy = 1; p.lanceUntil = 0; p.bersUntil = 0; p.bersKeep = 1;
   if (p.bot) { p.body = Phys.newBody(s.x, s.y); p.body.mods = p.mods; p.ai.pending = null; p.charge = 0; }
   send(p, { t: 'spawn', x: s.x, y: s.y });
 }

@@ -127,6 +127,7 @@ function drawHud() {
     if (WEAPONS[i].continuous) bar(me.laserEnergy, me.laserEnergy < 0.1 ? '#ff5b4a' : '#5ff0ff');
     if (WEAPONS[i].hold) bar(me.defEnergy ?? 1, (me.defEnergy ?? 1) < 0.1 ? '#ff5b4a' : '#ffd66b');
     if (WEAPONS[i].key === 'bubble' && me.bubble) bar(me.bubble / WEAPONS[i].dur, '#9fe4ff');
+    if (WEAPONS[i].key === 'berserk' && me.bz) bar(me.bz / WEAPONS[i].dur, '#ff3b30');
     const cdf = WEAPONS[i].cooldown ? me.cd[i] / WEAPONS[i].cooldown : 0;
     if (cdf > 0) { ctx.fillStyle = 'rgba(0,0,0,0.55)'; ctx.fillRect(bx, by + SH * (1 - cdf), SW, SH * cdf); }
   }
@@ -147,6 +148,20 @@ function drawHud() {
     ctx.beginPath(); ctx.moveTo(cxw - (d * len) / 2, wy + 11); ctx.lineTo(cxw + (d * len) / 2, wy + 11); ctx.lineTo(cxw + (d * len) / 2 - d * 6, wy + 6); ctx.moveTo(cxw + (d * len) / 2, wy + 11); ctx.lineTo(cxw + (d * len) / 2 - d * 6, wy + 16); ctx.stroke();
     ctx.fillStyle = '#9a92b0'; ctx.font = '9px system-ui, sans-serif'; ctx.textAlign = 'left';
     ctx.fillText('wind', 20, wy + 14);
+  }
+  // bonus stats: everything currently boosting you (Berserker, Overdrive)
+  if (me.alive && (me.bz > 0 || me.bd > 0 || me.pw === 'od')) {
+    const py0 = (windNow ? 162 : 136) + (me.pw && POWER_INFO[me.pw] ? 40 : 0);
+    const dmg = Math.round(((1 + (me.bd || 0) / 100) * (me.pw === 'od' ? 2 : 1) - 1) * 100);
+    const parts = [];
+    if (me.bz > 0) parts.push(`+${WEAPONS[BERSERK_W].regen} HP/s`);
+    parts.push(`+${dmg}% damage`);
+    ctx.fillStyle = 'rgba(12,10,26,0.7)'; roundRect(12, py0, 228, 34, 8); ctx.fill();
+    if (me.bz <= 0 && me.bd > 0) parts.push('until your next kill');
+    ctx.fillStyle = '#ff4a3a'; ctx.font = 'bold 12px system-ui, sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText(me.bz > 0 ? `BONUS STATS · Berserk ${Math.ceil(me.bz)}s` : me.bd > 0 ? 'BONUS STATS · Rage kept' : 'BONUS STATS', 126, py0 + 14);
+    ctx.fillStyle = '#ffd0c8'; ctx.font = '10px system-ui, sans-serif';
+    ctx.fillText(parts.join('   '), 126, py0 + 27);
   }
   if (me.alive && me.pw && POWER_INFO[me.pw]) { // active power-up with its timer
     const P = POWER_INFO[me.pw], py0 = windNow ? 162 : 136;

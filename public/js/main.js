@@ -21,7 +21,7 @@ function frame(nowMs) {
     if (me.alive) {
       const wx = cam.x + mouse.x / zoom, wy = cam.y + mouse.y / zoom;
       me.aim = Math.atan2(wy - me.y, wx - me.x);
-      me.facing = Math.cos(me.aim) >= 0 ? 1 : -1;
+      me.facing = me.lanceT > 0 ? me.lanceDir : Math.cos(me.aim) >= 0 ? 1 : -1; // no turning around mid-charge
     }
     acc += dt;
     while (acc >= STEP) { updateMe(STEP); acc -= STEP; }

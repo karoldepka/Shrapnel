@@ -22,6 +22,9 @@ const WEAPON_TIPS = {
   ricochet: 'Bolt that bounces off walls up to 5 times.', hopper: 'Hops along the ground, popping at every bounce.',
   caltrops: 'Spikes that hurt whoever steps on them.', bubble: '4 s bubble: swallows shots, cuts other damage 80%.',
   deflector: 'Hold: shield toward the mouse sends shots back.',
+  scutum: 'Hold: a Roman shield toward the mouse sends shots back.',
+  berserk: '10 s rage: +5 HP/s, +5% damage a second; damage kept till next kill.',
+  lance: 'Lower the lance and charge: 60 damage to everyone in your way.',
 };
 // random events (the server starts them; see server.js)
 const EVENT_INFO = {

@@ -9,6 +9,7 @@ function hurt(p, amount, attackerId, weapon) {
   const att = attackerId ? players.get(attackerId) : null;
   if (S.isTeamMode(mode) && !cfg.ff && att && att !== p && att.team === p.team) return 0;
   if (att && att !== p && att.pw === 'od') amount *= 2; // Overdrive
+  if (att && att !== p) amount *= bonusStats(att).dmg; // Berserker rage
   if (event && event.k === 'frenzy') amount *= 1.5;
   if (bubbleOn(p)) amount *= 1 - WEAPONS[BUBBLE].absorb;
   if (S.hasGems(mode) && cfg.shield && p.gems > 0) amount *= 1 - Math.min(0.6, (p.gems * cfg.shield) / 100);
@@ -49,6 +50,7 @@ function killPlayer(p, killerId, weapon) {
     killer.lastKillAt = t;
     killer.streak = (killer.streak || 0) + 1;
     multi = killer.multi; streak = killer.streak;
+    rageKill(killer);
   }
   p.lastKilledBy = killer ? killer.id : 0;
   broadcast({ t: 'kill', k: killer ? killer.id : 0, v: p.id, w: weapon, m: multi, s: streak, fb, rv, ks });

@@ -8,11 +8,11 @@ function snapshot() {
   for (const p of players.values()) {
     if (!p.joined) continue;
     ps.push({
-      id: p.id, n: p.name, c: p.color, al: p.alive ? 1 : 0, hp: Math.max(0, Math.round(p.hp)), mh: p.maxHp || C.MAX_HP,
+      id: p.id, n: p.name, c: p.color, sk: p.skin || 0, al: p.alive ? 1 : 0, hp: Math.max(0, Math.round(p.hp)), mh: p.maxHp || C.MAX_HP,
       x: r1(p.x), y: r1(p.y), vx: r1(p.vx), vy: r1(p.vy), a: r1(p.aim * 100) / 100, w: p.weapon,
       ch: Math.round(p.charge * 100) / 100, f: p.facing, r: p.alive ? p.rope : null, k: p.kills, d: p.deaths, b: p.bot ? 1 : 0, gm: p.gems, lz: p.alive ? p.beam : null, ht: heatInfo(p), fl: p.alive && p.flameOn ? 1 : 0, jt: p.alive && p.jet ? 1 : 0, fu: Math.round((p.fuel ?? 1) * 100) / 100, bn: p.alive && p.burnT > 0 ? 1 : 0, le: Math.round((p.laserEnergy ?? 1) * 100) / 100,
       tm: p.team, am: Math.round(p.armor || 0), st: p.streak || 0, cp: p.caps || 0, kh: mode === 'koth' ? Math.floor(p.hill || 0) : undefined, pw: p.alive && p.pw ? p.pw : 0, pt: p.pw ? Math.max(0, Math.round((p.pwUntil - now()) / 100) / 10) : 0,
-      sb: bubbleOn(p) ? Math.round((p.bubbleUntil - now()) / 100) / 10 : 0, sd: p.alive && p.defOn ? 1 : 0, se: Math.round((p.defEnergy ?? 1) * 100) / 100,
+      sb: bubbleOn(p) ? Math.round((p.bubbleUntil - now()) / 100) / 10 : 0, sd: p.alive && p.defOn ? 1 : 0, ln: lanceOn(p) ? p.lanceDir : 0, bz: berserkOn(p) ? Math.round((p.bersUntil - now()) / 100) / 10 : 0, bd: Math.round((bonusStats(p).dmg - 1) * 100), se: Math.round((p.defEnergy ?? 1) * 100) / 100,
     });
   }
   return {
@@ -81,7 +81,7 @@ const bots = createBots({
   drown,
   addPlayer(opts) {
     const p = newPlayer(null);
-    p.bot = true; p.joined = true; p.name = opts.name; p.color = p.baseColor = opts.color;
+    p.bot = true; p.joined = true; p.name = opts.name; p.color = p.baseColor = opts.color; p.skin = opts.skin || 0;
     p.ai = {};
     players.set(p.id, p);
     joinTeam(p);
@@ -113,6 +113,7 @@ wss.on('connection', (ws) => {
         if (p.joined) return;
         p.rawName = String(msg.name || 'Ninja').replace(/[<>]/g, '').trim().slice(0, 16) || 'Ninja';
         p.color = p.baseColor = /^#[0-9a-fA-F]{6}$/.test(msg.color) ? msg.color : '#e74c3c';
+        p.skin = [1, 2, 3].includes(msg.skin) ? msg.skin : 0; // 0 ninja, 1 winged hussar, 2 centurion, 3 viking
         let firstHuman = ![...players.values()].some((q) => q.joined && !q.bot);
         if (firstHuman && emptySince) firstHuman = false; // back within the grace period: the game goes on as it was
         emptySince = 0;
@@ -194,7 +195,10 @@ wss.on('connection', (ws) => {
         break;
       case 'shield':
         if (!msg.on) p.defOn = false;
-        else if (p.alive && (p.defEnergy ?? 1) > 0.1 && canUse(p, DEFLECT)) { p.weapon = DEFLECT; p.defOn = true; }
+        else {
+          const wi = WEAPONS[msg.w | 0] && WEAPONS[msg.w | 0].hold ? msg.w | 0 : DEFLECT; // which shield: deflector or scutum
+          if (p.alive && (p.defEnergy ?? 1) > 0.1 && canUse(p, wi)) { p.weapon = wi; p.defOn = true; }
+        }
         break;
       case 'laser':
         if (!msg.on) p.laserOn = false;

@@ -41,9 +41,10 @@ function render() {
     if (r.weapon === SNIPER && r.x > camX - 50 && r.x < camX + vw + 50 && r.y > camY - 50 && r.y < camY + vh + 50) drawSight(r.x, r.y, r.aim, false);
     if (r.pw) drawPowerAura(r.x, r.y, r.pw, r.tvx || 0);
     if (r.bubble) drawBubble(r.x, r.y, r.bubble);
-    if (r.def) drawDeflector(r.x, r.y, r.aim);
+    if (r.def) { if (holdingScutum(r.weapon)) drawScutum(r.x, r.y, r.aim, 1); else drawDeflector(r.x, r.y, r.aim); }
     if (r.pw === 'gh') ctx.globalAlpha = 0.1 + 0.05 * Math.sin(time * 6);
-    drawNinja(r.x, r.y, r.color, r.aim, r.facing, r.weapon, r.charge, r.walkPhase, r.tvx);
+    if (r.lance) lanceDust(r.x, r.y, r.lance);
+    drawNinja(r.x, r.y, r.color, r.lance ? lanceAim(r.lance) : r.aim, r.lance || r.facing, r.lance ? LANCE_W : r.def && holdingScutum(r.weapon) ? -1 : r.weapon, r.charge, r.walkPhase, r.tvx, r.skin, r.bz > 0 ? 2 : r.bd > 0 ? 1 : 0);
     ctx.globalAlpha = 1;
     if (r.pw !== 'gh') drawTag(r.x, r.y, r.name, r.color, r.hp, r.armor, r.gems, r.maxHp);
     if (r.id === leaderId && r.pw !== 'gh') drawCrown(r.x, r.y);
@@ -52,9 +53,11 @@ function render() {
     if (me.weapon === SNIPER) drawSight(me.x, me.y, me.aim, true);
     if (me.pw) drawPowerAura(me.x, me.y, me.pw, me.vx);
     if (me.bubble) drawBubble(me.x, me.y, me.bubble);
-    if (me.shielding && (me.defEnergy ?? 1) > 0) drawDeflector(me.x, me.y, me.aim);
+    if (me.shielding && (me.defEnergy ?? 1) > 0) { if (holdingScutum(me.weapon)) drawScutum(me.x, me.y, me.aim, me.defEnergy ?? 1); else drawDeflector(me.x, me.y, me.aim); }
     if (me.pw === 'gh') ctx.globalAlpha = 0.45;
-    drawNinja(me.x, me.y, me.color, me.aim, me.facing, me.weapon, me.charging ? me.charge : 0, me.walkPhase, me.vx);
+    const lancing = me.lanceT > 0;
+    if (lancing) lanceDust(me.x, me.y, me.lanceDir);
+    drawNinja(me.x, me.y, me.color, lancing ? lanceAim(me.lanceDir) : me.aim, me.facing, lancing ? LANCE_W : me.shielding && holdingScutum(me.weapon) ? -1 : me.weapon, me.charging ? me.charge : 0, me.walkPhase, me.vx, me.skin, me.bz > 0 ? 2 : me.bd > 0 ? 1 : 0);
     if (myId === leaderId) drawCrown(me.x, me.y);
     drawNearbyTip();
     ctx.globalAlpha = 1;

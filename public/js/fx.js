@@ -109,6 +109,34 @@ function fx(m) {
       for (let i = 0; i < 18; i++) { const a = (i / 18) * TAU; particles.push({ type: 'spark', x: m.x + Math.cos(a) * 8, y: m.y + Math.sin(a) * 8, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, life: 0.3, max: 0.3, size: 1.5, grav: 0, color: '#9fe4ff' }); }
       break;
     }
+    case 'ragespent': // our kill used up the kept Berserker bonus
+      particles.push({ type: 'text', x: m.x, y: m.y - 30, vx: 0, vy: -35, life: 1.4, max: 1.4, text: 'RAGE SPENT', color: '#ff8a7a', grav: 0, big: true });
+      break;
+    case 'berserk': {
+      sfx.roar(m.x, m.y);
+      for (let i = 0; i < 24; i++) { const a = Math.random() * TAU, sp = rand(60, 200); particles.push({ type: 'spark', x: m.x, y: m.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: rand(0.3, 0.6), max: 0.6, size: rand(1.4, 2.4), grav: 0.3, color: i % 3 ? '#ff3b30' : '#ffb0a0' }); }
+      particles.push({ type: 'text', x: m.x, y: m.y - 26, vx: 0, vy: -40, life: 1.3, max: 1.3, text: 'BERSERK!', color: '#ff3b30', grav: 0, big: m.id === myId });
+      if (m.id === myId) shake = Math.max(shake, 4);
+      break;
+    }
+    case 'bubble': {
+      sfx.bubble(m.x, m.y);
+      for (let i = 0; i < 18; i++) { const a = (i / 18) * TAU; particles.push({ type: 'spark', x: m.x + Math.cos(a) * 8, y: m.y + Math.sin(a) * 8, vx: Math.cos(a) * 90, vy: Math.sin(a) * 90, life: 0.3, max: 0.3, size: 1.5, grav: 0, color: '#9fe4ff' }); }
+      break;
+    }
+    case 'lance': {
+      sfx.charge(m.x, m.y);
+      for (let i = 0; i < 10; i++) particles.push({ type: 'smoke', x: m.x - m.f * 4 + rand(-4, 4), y: m.y + R, vx: -m.f * rand(40, 140), vy: rand(-60, -10), life: rand(0.4, 0.8), max: 0.8, size: rand(2.5, 4), grav: 0, color: '190,170,140' });
+      if (m.id === myId) particles.push({ type: 'text', x: m.x, y: m.y - 26, vx: 0, vy: -40, life: 1, max: 1, text: 'CHARGE!', color: '#ffd24a', grav: 0, big: true });
+      break;
+    }
+    case 'lancehit': {
+      sfx.lanceHit(m.x, m.y);
+      if (m.id === myId) shake = Math.max(shake, 5);
+      for (let i = 0; i < 14; i++) { const a = (m.f > 0 ? 0 : Math.PI) + rand(-0.9, 0.9), sp = rand(80, 260); particles.push({ type: 'spark', x: m.x, y: m.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life: rand(0.2, 0.45), max: 0.45, size: rand(1.2, 2.2), grav: 0.5, color: i % 3 ? '#ffe08a' : '#ffffff' }); }
+      particles.push({ type: 'text', x: m.x, y: m.y - 18, vx: 0, vy: -45, life: 1, max: 1, text: 'SKEWERED!', color: '#ff6b4a', grav: 0, big: m.id === myId });
+      break;
+    }
     case 'shieldhit':
       sfx.shieldHit(m.x, m.y, m.b);
       for (let i = 0; i < 5; i++) particles.push({ type: 'spark', x: m.x, y: m.y, vx: rand(-110, 110), vy: rand(-110, 110), life: 0.22, max: 0.22, size: 1.4, grav: 0, color: m.b ? '#9fe4ff' : '#ffe38a' });
