@@ -44,6 +44,8 @@
     HASTE: 1.5,            // speed multiplier of the Haste power-up
     PROJ_BOUNCE_KEEP: 0.85, // share of speed a bouncing projectile keeps after each bounce
     BOT_SIGHT: 3000,       // bots notice enemies this close (px; the map is 2600 wide)
+    BOT_VIEW_W: 1060,      // ... and only inside a screen-sized box around them: what a player sees
+    BOT_VIEW_H: 600,       //     (the view is ~820 x 460 world px, and looks ahead ~30% toward the cursor)
     BOT_SIGHT_DARK: 260,   // ... during a blackout
     BOT_SIGHT_GHOST: 140,  // ... someone with the Ghost power-up
   };
@@ -144,7 +146,7 @@
     WALK_STOP: 'Walk stopping', JUMP_SPEED: 'Jump speed', JUMP_PUSH: 'Jump side kick', WALL_JUMP: 'Wall jump push', AIR_ACCEL: 'Air steering',
     AIR_MAX: 'Air side speed', SWING_ACCEL: 'Rope swing push', CLIMB_SPEED: 'Rope climb speed', AIR_DRAG: 'Air drag', ROPE_DRAG: 'Rope drag',
     MAX_SPEED: 'Max player speed', PLAYER_BOUNCE: 'Player bounce', ROPE_BOUNCE: 'Player bounce on rope', BOUNCE_MIN: 'Min speed to bounce',
-    PAD_LAUNCH: 'Jump pad launch', BOT_SIGHT: 'Bot sight range', BOT_SIGHT_DARK: 'Bot sight in a blackout', BOT_SIGHT_GHOST: 'Bot sight of a Ghost', DIG_SPEED: 'Dig speed', HASTE: 'Haste multiplier', PROJ_BOUNCE_KEEP: 'Speed kept per projectile bounce',
+    PAD_LAUNCH: 'Jump pad launch', BOT_SIGHT: 'Bot sight range', BOT_VIEW_W: 'Bot view width (like a screen)', BOT_VIEW_H: 'Bot view height (like a screen)', BOT_SIGHT_DARK: 'Bot sight in a blackout', BOT_SIGHT_GHOST: 'Bot sight of a Ghost', DIG_SPEED: 'Dig speed', HASTE: 'Haste multiplier', PROJ_BOUNCE_KEEP: 'Speed kept per projectile bounce',
     minSpeed: 'Min throw speed', maxSpeed: 'Max speed', cooldown: 'Reload (s)', radius: 'Blast radius', damage: 'Damage', fuse: 'Fuse (s)',
     speed: 'Speed', pellets: 'Pellets', spread: 'Spread', bomblets: 'Bomblets', bombletRadius: 'Bomblet radius', bombletDamage: 'Bomblet damage',
     turn: 'Turn rate', fuel: 'Fuel (s)', range: 'Range', dps: 'Damage per s', duration: 'Full charge (s)', recharge: 'Recharge (s)', mag: 'Shots to overheat',

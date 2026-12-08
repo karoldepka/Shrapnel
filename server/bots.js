@@ -267,6 +267,8 @@ module.exports = function createBots(api) {
         if (q === p || !q.alive || !q.joined || (ctf && q.team === p.team)) continue;
         const d = Math.hypot(q.x - b.x, q.y - b.y);
         if (d > C.BOT_SIGHT) continue; // out of sight range
+        // only what a player would see on screen from here (and so the player sees the bot, too)
+        if (Math.abs(q.x - b.x) > C.BOT_VIEW_W / 2 || Math.abs(q.y - b.y) > C.BOT_VIEW_H / 2) continue;
         if (q.pw === 'gh' && d > C.BOT_SIGHT_GHOST) continue; // a Ghost is only noticed up close
         if (dark && d > C.BOT_SIGHT_DARK) continue; // blackout: only what's near
         const vis = !T.raycast(b.x, b.y, q.x, q.y, R + 2, R + 2);
