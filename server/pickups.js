@@ -3,7 +3,7 @@
 
 function placeArmor() {
   for (let tries = 0; tries < 200; tries++) {
-    const x = rand(150, C.MAP_W - 150), y = terrain.surfaceBelow(x, cfg.roof ? 30 : 60);
+    const x = rand(150, C.MAP_W - 150), y = terrain.surfaceBelow(x, terrain.underRoof(x, 60));
     if (y === null || terrain.solid(x, y - 14)) continue;
     armors.push({ id: nextArmorId++, x, y: y - 8, taken: 0 });
     return;
@@ -27,7 +27,7 @@ function updateArmor() {
 
 function placePower() {
   for (let tries = 0; tries < 200; tries++) {
-    const x = rand(150, C.MAP_W - 150), y = terrain.surfaceBelow(x, cfg.roof ? 30 : 60);
+    const x = rand(150, C.MAP_W - 150), y = terrain.surfaceBelow(x, terrain.underRoof(x, 60));
     if (y === null || terrain.solid(x, y - 16)) continue;
     powers.push({ id: nextPowerId++, x, y: y - 10, kind: POWER_KEYS[(Math.random() * POWER_KEYS.length) | 0], taken: 0 });
     return;

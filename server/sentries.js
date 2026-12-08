@@ -6,7 +6,7 @@
 const SENTRY = { hp: 90, range: 470, turn: 3.2, lock: 0.55, burst: 3, gap: 0.1, reload: 1.8, dmg: 5, speed: 1250, spread: 0.05, respawn: 35000 };
 function placeSentry() {
   for (let tries = 0; tries < 300; tries++) {
-    const x = rand(160, C.MAP_W - 160), y = terrain.surfaceBelow(x, cfg.roof ? 30 : 60);
+    const x = rand(160, C.MAP_W - 160), y = terrain.surfaceBelow(x, terrain.underRoof(x, 60));
     if (y === null || y < 120 || terrain.solid(x, y - 26) || terrain.solid(x - 10, y - 14) || terrain.solid(x + 10, y - 14)) continue;
     if (sentries.some((s) => Math.hypot(s.x - x, s.y - y) < 420) || barrels.some((b) => Math.hypot(b.x - x, b.y - y) < 60)) continue;
     sentries.push({ id: nextSentryId++, x, y: y - 8, vy: 0, hp: SENTRY.hp, aim: -Math.PI / 2, target: 0, lockT: 0, shots: 0, nextShot: 0, scanT: 0 });

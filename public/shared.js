@@ -402,17 +402,30 @@
       for (let it = 0; it < 22; it++) { const mid = (lo + hi) / 2; if (frac(mid) < want) lo = mid; else hi = mid; }
       landShift = (lo + hi) / 2;
     }
+    this.roofTopY = new Float32Array(nw); // per column: the roof's top and bottom (0 = no roof there)
+    this.roofBotY = new Float32Array(nw);
     for (let i = 0; i < nw; i++) {
       const x = i * CELL;
-      // an uneven, destructible roof over the whole map: crystals and crates land on it
-      const roofTop = 16 + fbm(x / 130, 3.3, s + 313, 3) * 80 - Math.max(0, fbm(x / 45, 9.9, s + 515, 2) - 0.62) * 60;
-      const roofBot = roofTop + 7 + o.roof * 17 + fbm(x / 70, 5.5, s + 717, 3) * 26 + Math.max(0, fbm(x / 34, 7.7, s + 919, 2) - 0.6) * 140;
+      // an uneven, destructible roof over the whole map: crystals and crates land on it. Its top rolls in
+      // big swells and smaller bumps, with crags poking up; underneath it hangs down in stalactites; it
+      // thins out and opens up in a few places (gaps to fly through, where sky crystals fall on through)
+      const swell = fbm(x / 420, 2.1, s + 111, 3), bump = fbm(x / 120, 3.3, s + 313, 3);
+      const crag = Math.max(0, fbm(x / 48, 9.9, s + 515, 2) - 0.58);
+      const rawTop = 14 + Math.max(0, swell - 0.3) * 330 + bump * 55 - crag * 260;
+      const roofTop = rawTop >= 20 ? rawTop : 8 + 12 * Math.exp((rawTop - 20) / 12); // eases toward y=8, never clipped flat
+      const open = fbm(x / 170, 4.4, s + 1213, 2), keep = clamp01((0.76 - open) / 0.07); // 0 in the gaps
+      const thick = (7 + o.roof * 17 + fbm(x / 70, 5.5, s + 717, 3) * 30 + crag * 90) * keep;
+      const roofBot = roofTop + thick + Math.max(0, fbm(x / 34, 7.7, s + 919, 2) - 0.56) * 260 * keep; // + stalactites
+      const hasRoof = o.roof && thick > 3;
+      this.roofTopY[i] = hasRoof ? roofTop : 0; this.roofBotY[i] = hasRoof ? roofBot : 0;
       const edge = edgeFalloff(x, this.w, 60);
+      // land reaching the top of the map ends in a ragged skyline, not a straight cut at y=0
+      const skyline = 6 + fbm(x / 95, 6.1, s + 1415, 3) * 70 + Math.max(0, fbm(x / 30, 2.7, s + 1617, 2) - 0.55) * 120;
       // keep a band around the surface so the blur rounds shapes instead of just shifting them
       for (let j = 0; j < nh; j++) {
         const y = j * CELL;
-        let d = D[j * nw + i] + landShift;
-        if (o.roof && edge < 0.99) d = Math.max(d, Math.min(y - roofTop, roofBot - y));
+        let d = Math.min(D[j * nw + i] + landShift, y - skyline);
+        if (hasRoof && edge < 0.99) d = Math.max(d, Math.min(y - roofTop, roofBot - y));
         if (!o.water) d = Math.max(d, y - (H - 34)); // solid floor instead of water
         const v = 0.5 + d / (2 * CELL);
         f[j * nw + i] = v < -1 ? -1 : v > 2 ? 2 : v;
@@ -437,7 +450,7 @@
       const x = 120 + rnd() * (this.w - 240);
       // a random floor in this column (not the roof's top)
       const floors = [];
-      for (let y = 60, s; (s = this.surfaceBelow(x, y)) !== null; y = s + 24) floors.push(s);
+      for (let y = this.underRoof(x, 60), s; (s = this.surfaceBelow(x, y)) !== null; y = s + 24) floors.push(s);
       if (!floors.length) continue;
       const y = floors[(rnd() * floors.length) | 0];
       if (y < 140 || Math.abs((this.surfaceBelow(x - 12, y - 30) ?? -99) - y) > 6 || Math.abs((this.surfaceBelow(x + 12, y - 30) ?? -99) - y) > 6) continue; // flat ground only
@@ -483,7 +496,7 @@
     const count = Math.round(o.hard * 4);
     for (let n = 0; n < count; n++) {
       const x = 160 + rnd() * (this.w - 320);
-      const top = this.surfaceBelow(x, o.roof ? 170 : 90);
+      const top = this.surfaceBelow(x, this.underRoof(x, 90));
       const kind = rnd();
       if (top === null) { // nothing to stand on here: a floating girder to rope from
         const y = 200 + rnd() * 500, len = 70 + rnd() * 80;
@@ -506,7 +519,7 @@
     for (let n = 0, tries = 0; n < count && tries < count * 12; tries++) {
       const x = 180 + rnd() * (this.w - 360);
       if (placed.some((px) => Math.abs(px - x) < 190)) continue;
-      const top = this.surfaceBelow(x, o.roof ? 170 : 90);
+      const top = this.surfaceBelow(x, this.underRoof(x, 90));
       const kind = (rnd() * 6) | 0;
       if (top === null || kind === 4) { // floating platform: a steel deck with brick parapets and a little brick hut for cover
         const y = top === null ? 220 + rnd() * 420 : Math.max(160, top - 150 - rnd() * 120);
@@ -580,7 +593,7 @@
     const count = Math.round(o.rocks * 8);
     for (let n = 0; n < count; n++) {
       const x = 120 + rnd() * (this.w - 240);
-      const top = this.surfaceBelow(x, o.roof ? 170 : 90);
+      const top = this.surfaceBelow(x, this.underRoof(x, 90));
       if (top === null) continue;
       const r = 13 + rnd() * 20;
       this.stamp(sdRock(r, rnd), x, top + r * (0.15 + rnd() * 0.3), rnd() * 6.28, 3);
@@ -628,6 +641,11 @@
     }
   };
   // y of the first floor (solid with air above) below y0 in column x, or null.
+  // Where to start looking down for ground at x so the roof (if any) is skipped: just under it, or `def`.
+  Terrain.prototype.underRoof = function (x, def) {
+    const i = Math.max(0, Math.min(this.nw - 1, Math.round(x / CELL)));
+    return this.roofBotY && this.roofBotY[i] ? Math.max(def, this.roofBotY[i] + 10) : def;
+  };
   Terrain.prototype.surfaceBelow = function (x, y0) {
     let air = false;
     for (let y = y0; y < Math.min(C.WATER_Y, this.h) - 20; y += 4) {

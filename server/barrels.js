@@ -3,7 +3,7 @@
 
 function placeBarrel() {
   for (let tries = 0; tries < 200; tries++) {
-    const x = rand(120, C.MAP_W - 120), y = terrain.surfaceBelow(x, cfg.roof ? 30 : 60);
+    const x = rand(120, C.MAP_W - 120), y = terrain.surfaceBelow(x, terrain.underRoof(x, 60));
     if (y === null || terrain.solid(x, y - 20) || barrels.some((b) => Math.abs(b.x - x) < 40 && Math.abs(b.y - y) < 40)) continue;
     barrels.push({ id: nextBarrelId++, x, y: y - 9, vy: 0, boomAt: 0, by: 0 });
     return;

@@ -208,7 +208,7 @@ module.exports = function createBots(api) {
     let best = null;
     for (let i = 0; i < 6; i++) {
       const x = clampX(b.x + rand(-900, 900));
-      let y = T.surfaceBelow(x, 4);
+      let y = T.surfaceBelow(x, T.underRoof(x, 4));
       if (y === null) continue;
       y -= R + 2;
       if (!best || y < best.y) best = { x, y };

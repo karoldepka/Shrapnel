@@ -6,7 +6,7 @@
 function placeRoller() {
   let best = null, bestY = 1e9;
   for (let tries = 0; tries < 40; tries++) {
-    const x = rand(160, C.MAP_W - 160), y = terrain.surfaceBelow(x, cfg.roof ? 30 : 60);
+    const x = rand(160, C.MAP_W - 160), y = terrain.surfaceBelow(x, terrain.underRoof(x, 60));
     if (y === null || y < 110) continue;
     const r = rand(10, 15);
     if (terrain.circleHit(x, y - r - 2, r) || rollers.some((b) => Math.hypot(b.x - x, b.y - y) < 80)) continue;
