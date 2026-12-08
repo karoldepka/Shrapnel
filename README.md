@@ -44,6 +44,7 @@ Open http://localhost:3000. Other players on your network join with the `network
 - **Sniper rifle**: a near-instant heavy slug (58 damage) with a laser sight. Hits above the shoulders are headshots (x1.6). Other players see your sight line faintly. The camera looks further ahead while it is selected.
 - **Rocket pod**: rapid little rockets with a small blast. A salvo of 10 overheats it.
 - **Molotov**: a thrown bottle (hold to throw further) that shatters on impact and splashes burning fuel. The puddles fall, stick to the ground and burn for about 5 s, hurting and igniting anyone who stands in them, including you. They fall again if the ground under them is blown away, and go out in water.
+- **Napalm**: a heavy canister (hold to throw further, 6 s reload) that bursts into a carpet of sticky burning gel. The gel sprays along whatever it hits (along the ground, up or down a wall, under a ceiling), smears along floors and sticks to walls and ceilings. It burns for about 9 s, hotter than a molotov, and sets you burning for longer.
 - **Land mine**: thrown; sticks where it lands, arms after a second (the light turns red) and goes off when an enemy comes close. Up to 4 each; a 5th sets off your oldest.
 - **Sticky bomb**: sticks to the first thing it touches, terrain or a player, and blows up after 2.2 s.
 - **Railgun**: an instant slug that goes straight through terrain (drilling a thin tunnel) and through every player on the line. Only steel stops it.

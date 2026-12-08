@@ -100,6 +100,12 @@ function drawWeapon(wi, aim, facing) {
     ctx.fillStyle = '#e8dcc0'; ctx.fillRect(13.5, -1, 2, 2); // rag
     ctx.fillStyle = Math.sin(time * 25) > 0 ? '#ffd24a' : '#ff7a2a';
     ctx.beginPath(); ctx.arc(16, -1.2 - Math.random(), 1.6, 0, TAU); ctx.fill();
+  } else if (key === 'napalm') { // olive canister with a red band and a fuse
+    ctx.fillStyle = '#4f5a34'; ctx.fillRect(2, -3.4, 11, 6.8);
+    ctx.fillStyle = '#b8352a'; ctx.fillRect(6, -3.4, 2, 6.8);
+    ctx.fillStyle = '#2b2f1e'; ctx.fillRect(13, -1.6, 2, 3.2);
+    ctx.fillStyle = Math.sin(time * 25) > 0 ? '#ffd24a' : '#ff7a2a';
+    ctx.beginPath(); ctx.arc(16, -0.5 - Math.random(), 1.5, 0, TAU); ctx.fill();
   } else if (key === 'rockets') {
     ctx.fillStyle = '#5d6b3a'; ctx.fillRect(-4, -3.5, 15, 7);
     ctx.fillStyle = '#2a2f1c';

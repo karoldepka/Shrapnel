@@ -276,6 +276,12 @@ function drawProjectile(p) {
     ctx.fillStyle = 'rgba(230,140,40,0.8)'; ctx.fillRect(-3, -0.3, 5, 2.2);
     ctx.fillStyle = Math.sin(time * 30) > 0 ? '#ffd24a' : '#ff6a2a';
     ctx.beginPath(); ctx.arc(5.5, 0, 1.8, 0, TAU); ctx.fill();
+  } else if (p.type === 'napalm') {
+    ctx.rotate(time * 9 + p.id);
+    ctx.fillStyle = '#4f5a34'; ctx.fillRect(-5, -3, 10, 6);
+    ctx.fillStyle = '#b8352a'; ctx.fillRect(-1, -3, 2, 6);
+    ctx.fillStyle = Math.sin(time * 30) > 0 ? '#ffd24a' : '#ff6a2a';
+    ctx.beginPath(); ctx.arc(6, 0, 1.8, 0, TAU); ctx.fill();
   } else if (p.type === 'mini') {
     ctx.rotate(Math.atan2(p.tvy, p.tvx));
     ctx.fillStyle = '#d8d4c8'; ctx.fillRect(-3.5, -1.3, 6, 2.6);

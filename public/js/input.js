@@ -31,7 +31,13 @@ function onActionUp(id) {
   if (id === 'fire' && !held('fire')) releaseFire();
 }
 
+// typing in a text field (settings search, tuning, custom values): the keys are the field's, not the game's
+const typingIn = (el) => el && (el.tagName === 'TEXTAREA' || el.isContentEditable || (el.tagName === 'INPUT' && !['checkbox', 'radio', 'button', 'submit', 'range', 'color'].includes(el.type)));
 window.addEventListener('keydown', (e) => {
+  if (keyCfgOpen() && !capture && typingIn(e.target)) {
+    if (e.code === 'Escape') { e.preventDefault(); e.target.blur(); } // first Esc leaves the field, the next closes the menu
+    return;
+  }
   if (keyCfgOpen()) {
     e.preventDefault();
     if (capture) {
@@ -48,7 +54,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (!joinEl.classList.contains('hidden')) {
-    if (e.code === 'Enter') playBtn.click();
+    if (e.code === 'Enter' && !(typingIn(e.target) && e.target.closest('#j_cfg'))) playBtn.click(); // (not from the settings fields)
     return;
   }
   if (e.code === 'Escape') { openKeyCfg(); return; }

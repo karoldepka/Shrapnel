@@ -31,7 +31,7 @@ function snapshot() {
     rb: rollers.length ? rollers.map((b) => [b.id, r1(b.x), r1(b.y), r1(b.r), Math.round(b.rot * 100) / 100]) : undefined,
     sn: sentries.length ? sentries.map((s) => [s.id, r1(s.x), r1(s.y), Math.round(s.aim * 100) / 100, Math.round((s.hp / SENTRY.hp) * 100) / 100, s.target && s.lockT < SENTRY.lock ? 1 : 0, s.target]) : undefined,
     wd: Math.round(wind),
-    fi: fires.length ? fires.map((f) => [r1(f.x), r1(f.y), Math.round((1 - f.age / f.life) * 100) / 100]) : undefined,
+    fi: fires.length ? fires.map((f) => [r1(f.x), r1(f.y), Math.round((1 - f.age / f.life) * 100) / 100, f.sticky ? 1 : 0]) : undefined,
     mv: terrain.movers.length ? terrain.movers.map((m) => [Math.round(m.a * 1000) / 1000, m.dir]) : undefined,
   };
 }

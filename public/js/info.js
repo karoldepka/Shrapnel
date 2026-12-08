@@ -13,7 +13,7 @@ const WEAPON_TIPS = {
   missile: 'Steers toward your mouse cursor.', laser: 'Beam while held. Burns through rock. Energy bar.',
   mg: 'Fast bullets. Overheats if you hold it too long.', flame: 'Stream of fire that sets people burning.',
   sniper: 'Fast heavy slug. Headshots do more damage.', rockets: 'Salvo of little rockets. Overheats.',
-  molotov: 'Bottle that bursts into burning puddles.', mine: 'Lands, arms, and goes off when an enemy comes near.',
+  molotov: 'Bottle that bursts into burning puddles.', napalm: 'Canister that sprays a wide carpet of sticky, long-burning gel forward.', mine: 'Lands, arms, and goes off when an enemy comes near.',
   sticky: 'Sticks to ground or people, then blows up.', rail: 'Instant slug through rock and everyone in line.',
   airstrike: 'Bombs drop from the sky onto your cursor.', drill: 'Tunnels through the ground, then explodes.',
   boomerang: 'Curves back to you, hitting each enemy once.', vortex: 'Opens a vortex that pulls people in, then implodes.',

@@ -14,7 +14,7 @@ function updateRemotes(dt) {
 }
 
 // projectile type -> its weapon (for how strongly gravity pulls it, which can be tuned)
-const PROJ_WEAPON = Object.fromEntries([['pellet', 'shotgun'], ['bullet', 'mg'], ['slug', 'sniper'], ['mini', 'rockets'], ['drill', 'drill'], ['rocket', 'bazooka'], ['grenade', 'grenade'], ['cluster', 'cluster'], ['molotov', 'molotov'], ['mine', 'mine'], ['sticky', 'sticky'], ['dynamite', 'dynamite'], ['mudball', 'mudball'], ['hopper', 'hopper'], ['vortex', 'vortex'], ['spike', 'caltrops']].map(([t, k]) => [t, WEAPONS.find((w) => w.key === k)]));
+const PROJ_WEAPON = Object.fromEntries([['pellet', 'shotgun'], ['bullet', 'mg'], ['slug', 'sniper'], ['mini', 'rockets'], ['drill', 'drill'], ['rocket', 'bazooka'], ['grenade', 'grenade'], ['cluster', 'cluster'], ['molotov', 'molotov'], ['napalm', 'napalm'], ['mine', 'mine'], ['sticky', 'sticky'], ['dynamite', 'dynamite'], ['mudball', 'mudball'], ['hopper', 'hopper'], ['vortex', 'vortex'], ['spike', 'caltrops']].map(([t, k]) => [t, WEAPONS.find((w) => w.key === k)]));
 function updateProjs(dt) {
   const nowT = performance.now();
   for (const p of projs.values()) {
@@ -101,9 +101,9 @@ function updateFlameFx(dt) {
   for (const f of fires) {
     const v = volAt(f[0], f[1]);
     if (v > 0.06) { flamers++; loud = Math.max(loud, v * 0.7); }
-    const k = 0.4 + f[2] * 0.6;
-    if (Math.random() < dt * 22 * k) { const life = rand(0.25, 0.5) * k; particles.push({ type: 'flame', small: Math.random() < 0.5, x: f[0] + rand(-4, 4), y: f[1] - 1, vx: rand(-12, 12), vy: rand(-70, -30), life, max: life, size: 2, grav: 0 }); }
-    if (Math.random() < dt * 2.5) particles.push({ type: 'smoke', x: f[0], y: f[1] - 10, vx: rand(-10, 10), vy: -30, life: 1, max: 1, size: 3, grav: 0, color: '70,62,58' });
+    const k = 0.4 + f[2] * 0.6, gel = f[3]; // napalm gel: bigger flames and thick black smoke
+    if (Math.random() < dt * (gel ? 26 : 22) * k) { const life = rand(0.25, 0.5) * k * (gel ? 1.3 : 1); particles.push({ type: 'flame', small: !gel && Math.random() < 0.5, x: f[0] + rand(-4, 4), y: f[1] - 1, vx: rand(-12, 12), vy: rand(-70, -30), life, max: life, size: 2, grav: 0 }); }
+    if (Math.random() < dt * (gel ? 4 : 2.5)) particles.push({ type: 'smoke', x: f[0], y: f[1] - 10, vx: rand(-10, 10), vy: -30, life: gel ? 1.6 : 1, max: gel ? 1.6 : 1, size: gel ? 4 : 3, grav: 0, color: gel ? '30,26,24' : '70,62,58' });
   }
   if (flamers > lastFlamers) sfx.ignite(me.x, me.y, loud);
   lastFlamers = flamers;

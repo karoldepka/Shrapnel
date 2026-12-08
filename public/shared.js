@@ -104,6 +104,10 @@
     { key: 'bubble', name: 'Bubble Shield', short: 'Bubble', charge: false, cooldown: 15, dur: 4, radius: 23, absorb: 0.8 },
     // held: a curved shield in front of you, turned with the mouse. Sends shots back the way you aim
     // (they become yours) and blocks blasts, beams and slugs from that side. Drains energy (full = `duration` s)
+    // heavy canister that bursts into a carpet of sticky burning gel, sprayed forward along the way it flew
+    // (`blobs` blobs, fanned `spread` px/s). The gel sticks to whatever it touches, walls and ceilings too,
+    // burns `fireLife` s, hurts `fireDps` and sets you burning for `burn` s
+    { key: 'napalm', name: 'Napalm', charge: true, minSpeed: 220, maxSpeed: 680, cooldown: 6, radius: 12, damage: 14, blobs: 34, spread: 650, fireLife: 9, fireDps: 24, burn: 4 },
     { key: 'deflector', name: 'Deflector', short: 'Deflect', charge: false, hold: true, cooldown: 0, duration: 3.5, recharge: 5, arc: 1.05, radius: 20, cost: 0.06 },
   ];
   // How each weapon's projectiles fly: grav = share of gravity, bounce = how bouncy off the terrain
@@ -129,6 +133,7 @@
     mudball: { grav: 1, bounces: 0, bounce: 0.4 },
     hopper: { grav: 1, life: 12 },
     molotov: { grav: 1, bounces: 0, bounce: 0.3 },
+    napalm: { grav: 1, bounces: 0, bounce: 0.3 },
   };
   for (const w of WEAPONS) for (const [k, v] of Object.entries(FLIGHT[w.key] || {})) if (w[k] === undefined) w[k] = v;
 

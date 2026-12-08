@@ -1,4 +1,4 @@
-// Shrapnel server – Flamethrower and molotov fire puddles.
+// Shrapnel server – Flamethrower, molotov fire puddles and napalm gel.
 'use strict';
 
 // Server-side flame puffs (gameplay only; clients draw their own flame particles from the flamer's aim).
@@ -18,8 +18,38 @@ function shatterMolotov(pr, victim) {
     const a = -Math.PI / 2 + rand(-1.35, 1.35), sp = rand(70, 260);
     fires.push({ x: pr.x - pr.vx * 0.006, y: pr.y - pr.vy * 0.006 - 2, vx: Math.cos(a) * sp + ux * 90, vy: Math.sin(a) * sp, age: 0, life: w.fireLife * rand(0.7, 1.15), owner: pr.owner, stuck: false });
   }
-  if (fires.length > 400) fires.splice(0, fires.length - 400);
+  if (fires.length > 500) fires.splice(0, fires.length - 500);
 }
+// Napalm: a carpet of sticky gel thrown forward, low and wide, along the way the canister flew.
+// Each blob sticks to the first terrain it touches (walls and ceilings too) and burns long and hot.
+const NAPALM = WEAPONS.findIndex((w) => w.key === 'napalm');
+function burstNapalm(pr, victim) {
+  const w = WEAPONS[NAPALM];
+  pr.dead = true;
+  explode(pr.x, pr.y, w.radius, w.damage, pr.owner, 'napalm', 1);
+  broadcast({ t: 'fx', k: 'napalm', x: r1(pr.x), y: r1(pr.y) });
+  if (victim) { victim.burnT = Math.max(victim.burnT || 0, w.burn * 1.5); victim.burnBy = pr.owner; }
+  const sp0 = Math.hypot(pr.vx, pr.vy) || 1, ux = pr.vx / sp0, uy = pr.vy / sp0;
+  // the surface it hit: its outward normal (away from the solid around the impact) and the way along it
+  // that the canister was going. The gel sprays along the surface and off it: along the ground, up or
+  // down a wall, under a ceiling
+  let nx = 0, ny = 0;
+  for (let a = 0; a < 16; a++) { const an = (a / 16) * Math.PI * 2; if (terrain.solid(pr.x + Math.cos(an) * 12, pr.y + Math.sin(an) * 12)) { nx -= Math.cos(an); ny -= Math.sin(an); } }
+  let nl = Math.hypot(nx, ny);
+  if (nl < 0.01) { nx = -ux; ny = -uy; nl = 1; } // hit a player in the open: splash back the way it came
+  nx /= nl; ny /= nl;
+  let tx = -ny, ty = nx;
+  if (tx * ux + ty * uy < 0) { tx = -tx; ty = -ty; }
+  if (Math.abs(tx * ux + ty * uy) < 0.15 && ty > 0) { tx = -tx; ty = -ty; } // head-on: spray upward rather than down
+  for (let i = 0; i < w.blobs; i++) {
+    const k = i / Math.max(1, w.blobs - 1); // spread from a short splash to far ahead
+    const along = w.spread * (0.15 + k * 0.95) * rand(0.85, 1.15) * (i % 6 === 0 ? -0.25 : 1), off = rand(80, 230);
+    fires.push({ x: pr.x + nx * 8, y: pr.y + ny * 8, vx: tx * along + nx * off + rand(-30, 30), vy: ty * along + ny * off, age: 0, life: w.fireLife * rand(0.8, 1.15), owner: pr.owner, stuck: false, sticky: true, dps: w.fireDps, burn: w.burn, wk: 'napalm' });
+  }
+  if (fires.length > 500) fires.splice(0, fires.length - 500);
+}
+// is there terrain right next to (x, y) for gel to cling to?
+const clingAt = (x, y) => terrain.solid(x, y + 4) || terrain.solid(x, y - 4) || terrain.solid(x + 4, y) || terrain.solid(x - 4, y);
 function updateFires(dt) {
   if (!fires.length) return;
   const w = WEAPONS[MOLOTOV];
@@ -27,12 +57,16 @@ function updateFires(dt) {
   for (const f of fires) {
     f.age += dt;
     if (f.age >= f.life || f.y > C.WATER_Y || f.y > C.MAP_H + 40) { f.dead = true; continue; }
-    if (f.stuck && !terrain.solid(f.x, f.y + 3)) f.stuck = false; // ground blown away: fall again
+    if (f.stuck && !(f.sticky ? clingAt(f.x, f.y) : terrain.solid(f.x, f.y + 3))) f.stuck = false; // ground blown away: fall again
     if (!f.stuck) {
       f.vy += C.GRAVITY * dt; f.vx *= 1 - 0.8 * dt;
       for (let i = 0; i < 3; i++) {
         const nx = f.x + (f.vx * dt) / 3, ny = f.y + (f.vy * dt) / 3;
         if (terrain.solid(nx, ny)) {
+          if (f.sticky && f.age > 0.15) { // gel: smears along a floor, sticks to walls and ceilings where it hits
+            if (!terrain.solid(nx, f.y) && Math.abs(f.vx) > 50) { f.x = nx; f.vy = 0; f.vx *= 0.75; break; }
+            f.vx = f.vy = 0; f.stuck = true; break;
+          }
           if (!terrain.solid(nx, f.y)) { f.x = nx; f.vy = 0; f.stuck = true; break; } // landed
           f.vx = 0; // hit a wall: slide down it
           if (terrain.solid(f.x, ny)) { f.vy = 0; f.stuck = true; break; }
@@ -44,14 +78,15 @@ function updateFires(dt) {
     if (f.stuck && barrels.length) { const bb = barrelAt(f.x, f.y, 6); if (bb) igniteBarrel(bb, f.owner, 900); }
     for (const v of players.values()) {
       if (!v.alive || inFire.has(v)) continue;
-      if (Math.abs(v.x - f.x) < C.PLAYER_R + 6 && Math.abs(v.y - f.y) < C.PLAYER_R + 9) inFire.set(v, f.owner);
+      if (Math.abs(v.x - f.x) < C.PLAYER_R + 6 && Math.abs(v.y - f.y) < C.PLAYER_R + 9) { const o = inFire.get(v); if (!o || (f.dps || 0) > (o.dps || 0)) inFire.set(v, f); }
     }
   }
-  for (const [v, owner] of inFire) {
+  for (const [v, f] of inFire) { // the hottest fire you stand in counts
+    const owner = f.owner;
     if (owner !== v.id) { const o = players.get(owner); if (o && mode === 'ctf' && !cfg.ff && o.team === v.team) continue; }
-    v.flameDmg = (v.flameDmg || 0) + w.fireDps * dt;
-    v.flameBy = owner; v.flameW = 'molotov';
-    v.burnT = Math.max(v.burnT || 0, w.burn); v.burnBy = owner;
+    v.flameDmg = (v.flameDmg || 0) + (f.dps ?? w.fireDps) * dt;
+    v.flameBy = owner; v.flameW = f.wk || 'molotov';
+    v.burnT = Math.max(v.burnT || 0, f.burn ?? w.burn); v.burnBy = owner;
   }
   for (let i = fires.length - 1; i >= 0; i--) if (fires[i].dead) fires.splice(i, 1);
 }

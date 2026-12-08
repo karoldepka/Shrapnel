@@ -72,6 +72,7 @@ function updateRegen(dt) {
 function detonate(pr, victim) {
   if (pr.type === 'bullet' || pr.type === 'slug') { bulletHit(pr, victim); return; }
   if (pr.type === 'molotov') { shatterMolotov(pr, victim); return; }
+  if (pr.type === 'napalm') { burstNapalm(pr, victim); return; }
   if (pr.type === 'vortex' && !pr.pulling) { // open the vortex instead of exploding
     pr.pulling = true; pr.fuse = 0; pr.vx = 0; pr.vy = 0; pr.grav = 0; pr.pullT = 0; pr.flag = 1;
     broadcast({ t: 'fx', k: 'vortex', x: Math.round(pr.x), y: Math.round(pr.y) });

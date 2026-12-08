@@ -62,6 +62,13 @@ function fx(m) {
       for (let i = 0; i < 10; i++) particles.push({ type: 'spark', x: m.x, y: m.y, vx: rand(-140, 140), vy: rand(-180, 20), life: 0.45, max: 0.45, size: 1.4, grav: 0.8, color: '#bfe6a8' });
       for (let i = 0; i < 14; i++) { const life = rand(0.3, 0.6); particles.push({ type: 'flame', x: m.x + rand(-6, 6), y: m.y + rand(-4, 2), vx: rand(-90, 90), vy: rand(-120, -20), life, max: life, size: 2, grav: 0 }); }
       break;
+    case 'napalm': { // a whoomph: a low boom and a big rolling fireball
+      const v = volAt(m.x, m.y);
+      sfx.shatter(m.x, m.y); thump(v * 0.6, 70, 30, 0.7); noise(v * 0.6, 1.1, 'lowpass', 900, 120, 0.8);
+      for (let i = 0; i < 34; i++) { const a = -Math.PI / 2 + rand(-1.4, 1.4), sp = rand(40, 220), life = rand(0.4, 0.9); particles.push({ type: 'flame', x: m.x + rand(-8, 8), y: m.y + rand(-6, 2), vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 40, life, max: life, size: 3, grav: 0 }); }
+      for (let i = 0; i < 10; i++) particles.push({ type: 'smoke', x: m.x + rand(-14, 14), y: m.y - rand(4, 20), vx: rand(-20, 20), vy: rand(-50, -20), life: 1.6, max: 1.6, size: 6, grav: 0, color: '40,34,30' });
+      break;
+    }
     case 'spill':
       particles.push({ type: 'text', x: m.x, y: m.y - 30, vx: 0, vy: -25, life: 2, max: 2, text: `◆ ${m.n} up for grabs!`, color: '#ffe08a', grav: 0 });
       bell(volAt(m.x, m.y) * 0.08, 1568, 0.5); bell(volAt(m.x, m.y) * 0.06, 2093, 0.5, 0.08);
