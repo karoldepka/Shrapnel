@@ -69,7 +69,7 @@ Around the map:
 - **Wind** changes every round and pushes everything thrown or lobbed. The arrow under the minimap shows it; bots aim with it.
 - When a round is won, the last blasts hang in the air in slow motion.
 
-Health crates parachute in now and then (+40 HP). Optional armor pickups (+50 armor, absorbs 60% of damage) and health regeneration are match settings. Falling in the water (or lava) kills you. If someone hit you shortly before, the kill counts for them. You respawn after 1 s, as far as possible from every other living player (in Capture the flag, from the enemy team, on your own side), and away from mines and fire.
+Health crates parachute in now and then (+40 HP). Optional armor pickups (+50 armor, absorbs 60% of damage) and health regeneration are match settings. Falling in the water (or lava) kills you. If someone hit you shortly before, the kill counts for them. You respawn after 1 s, never in the top third of the map (unless there is no floor lower down), as far as possible from every other living player (in Capture the flag, from the enemy team, on your own side), and away from mines and fire.
 
 ## Modes and maps
 

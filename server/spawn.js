@@ -32,9 +32,12 @@ function findSpawn(range, base, who) {
       continue;
     }
     for (const y of spots) {
+      // fair spawns: nobody starts up on the high ground. Spots in the top third of the map only count
+      // if there is nothing lower (they score far worse)
+      const high = y < C.MAP_H / 3 ? 5000 : 0;
       let minD = 3000;
       for (const p of others) minD = Math.min(minD, Math.hypot(p.x - x, p.y - y));
-      let score = minD + Math.random() * 40;
+      let score = minD + Math.random() * 40 - high;
       for (const h of hazards) if (Math.hypot(h.x - x, h.y - y) < 90) score -= 400;
       if (score > bestScore) { bestScore = score; best = { x, y }; }
     }
