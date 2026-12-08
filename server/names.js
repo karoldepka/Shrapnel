@@ -1,0 +1,69 @@
+// Shrapnel server – Player names: cleaning them up and the bad-word filter.
+'use strict';
+
+const BAD_WORDS = ['fuck', 'shit', 'cunt', 'bitch', 'nigg', 'fag', 'whore', 'slut', 'dick', 'cock', 'pussy', 'rape', 'nazi', 'hitler', 'kurw', 'chuj', 'pierdol', 'jeb', 'pizd', 'cipa', 'dziwk', 'spierd'];
+function displayName(raw) {
+  if (!cfg.filter) return raw;
+  let out = raw;
+  const folded = raw.toLowerCase().replace(/[0@]/g, 'o').replace(/[1!|]/g, 'i').replace(/3/g, 'e').replace(/4/g, 'a').replace(/5|\$/g, 's').replace(/7/g, 't');
+  for (const w of BAD_WORDS) {
+    let i = folded.indexOf(w);
+    while (i >= 0) { out = out.slice(0, i) + '*'.repeat(w.length) + out.slice(i + w.length); i = folded.indexOf(w, i + 1); }
+  }
+  return out;
+}
+
+function newMap() {
+  seed = (Math.random() * 0xffffffff) >>> 0;
+  const forced = S.STYLES.findIndex((st) => st.key === process.env.MAP_STYLE);
+  if (cfg.style >= 0) style = cfg.style;
+  else if (forced >= 0) style = forced;
+  else { let n; do { n = (Math.random() * S.STYLES.length) | 0; } while (n === style && S.STYLES.length > 1); style = n; }
+  terrain = new S.Terrain(seed, style, mapOpts());
+  mapStart = now();
+  carves = [];
+  projectiles.length = 0;
+  flames.length = 0;
+  fires.length = 0;
+  crates.length = 0;
+  gems.length = 0;
+  armors.length = 0;
+  powers.length = 0;
+  barrels.length = 0;
+  sentries.length = 0;
+  rollers.length = 0;
+  firstBlood = false;
+  if (event) endEvent(true);
+  scheduleEvent();
+  windBase = (Math.random() * 2 - 1) * (cfg.wind || 0) * 70;
+  if (mode === 'harvest') for (let i = 0; i < cfg.gems; i++) placeGem(true);
+  for (let i = 0; i < cfg.armor; i++) placeArmor();
+  for (let i = 0; i < cfg.powerups; i++) placePower();
+  for (let i = 0; i < cfg.barrels; i++) placeBarrel();
+  for (let i = 0; i < cfg.sentries; i++) placeSentry();
+  for (let i = 0; i < cfg.rollers; i++) placeRoller();
+  setupFlags();
+  console.log(`[map] ${S.STYLES[style].name}, seed ${seed}, mode ${mode}`);
+}
+
+function setMode(m) {
+  mode = ['dm', 'harvest', 'ctf'].includes(m) ? m : 'dm';
+  assignTeams();
+}
+
+// New map + reset scores for everyone currently in the game.
+function startRound() {
+  roundOverAt = 0;
+  roundStart = now();
+  roundEndAt = cfg.time ? roundStart + cfg.time * 60000 : 0;
+  teamScore[0] = teamScore[1] = 0;
+  assignTeams();
+  newMap();
+  broadcast({ t: 'map', seed, style, ...settingsInfo() });
+  timeWarned = false;
+  for (const p of players.values()) {
+    if (!p.joined) continue;
+    p.kills = 0; p.deaths = 0; p.gems = 0; p.streak = 0; p.armor = 0; p.warnedLeft = 0;
+    spawnPlayer(p);
+  }
+}

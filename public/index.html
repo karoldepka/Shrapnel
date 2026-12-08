@@ -140,6 +140,25 @@
   </div>
   <input id="importfile" type="file" accept=".json,application/json" style="display:none">
   <script src="shared.js"></script>
-  <script src="game.js"></script>
+  <!-- the client: plain scripts sharing one global scope, in this order (see README "Architecture") -->
+  <script src="js/themes.js"></script>
+  <script src="js/info.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/settings.js"></script>
+  <script src="js/join.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/terrain-render.js"></script>
+  <script src="js/player.js"></script>
+  <script src="js/net.js"></script>
+  <script src="js/fx.js"></script>
+  <script src="js/update.js"></script>
+  <script src="js/keys.js"></script>
+  <script src="js/input.js"></script>
+  <script src="js/draw-world.js"></script>
+  <script src="js/draw-players.js"></script>
+  <script src="js/draw-things.js"></script>
+  <script src="js/render.js"></script>
+  <script src="js/hud.js"></script>
+  <script src="js/main.js"></script>
 </body>
 </html>

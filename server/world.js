@@ -1,0 +1,129 @@
+// Shrapnel server – World and match state: the map, settings, round end and leader, the game clock (pause), and messaging.
+'use strict';
+
+let seed, terrain, carves, style = -1, mapStart = Date.now();
+// match + map settings (see SETTINGS in shared.js). The first player picks them on join; anyone can
+// change them from the in-game menu. Changing a `map` setting (mode, style, land...) starts a new round.
+let cfg = S.cleanSettings({});
+let mode = cfg.mode;
+let wOff = S.weaponsOff(cfg); // per weapon index: switched off in the settings
+const GEM_GRAB = 50;   // pickup distance from a player's centre
+const BIG_GRAB = 72; // big crystals are easier to grab
+// loose crystals closer than cfg.magnet px fly to the player (big ones from 1.4x further); 0 = off
+let roundOverAt = 0;
+let roundStart = Date.now(), roundEndAt = 0;
+const TEAM_COLORS = ['#e8453c', '#3d8bfd'], TEAM_NAMES = ['Red', 'Blue'];
+const teamScore = [0, 0];
+const flags = [];
+const armors = [];
+let nextArmorId = 1;
+// power-ups: Overdrive (double damage), Haste (speed), Ghost (nearly invisible)
+const POWERS = { od: { name: 'Overdrive', dur: 12 }, ha: { name: 'Haste', dur: 15 }, gh: { name: 'Ghost', dur: 15 } };
+const POWER_KEYS = Object.keys(POWERS);
+const powers = [];
+let nextPowerId = 1;
+const barrels = [];
+let nextBarrelId = 1;
+const sentries = [];
+let nextSentryId = 1;
+const rollers = [];
+let nextRollerId = 1;
+let firstBlood = false;
+const recentPlayers = new Map(); // reconnect token -> score of a player who dropped out recently
+const EMPTY_GRACE = 45000;
+let emptySince = 0; // when the last human left (the game is kept for EMPTY_GRACE ms)
+let windBase = 0, wind = 0; // px/s² sideways push on thrown and launched things
+
+const mapOpts = () => ({ cover: cfg.cover, land: cfg.land, hard: cfg.hard, water: cfg.water, roof: cfg.roof, movers: cfg.movers, rocks: cfg.rocks, pads: cfg.pads, portals: cfg.portals });
+function settingsInfo() {
+  return { cfg, mode, target: cfg.target, timeLimit: cfg.time, loss: cfg.loss, endsIn: roundEndAt ? Math.max(0, roundEndAt - now()) : 0, opts: mapOpts() };
+}
+// Returns true if a setting that needs a new map changed (the caller then restarts the round).
+function applySettings(msg) {
+  const next = S.cleanSettings(msg.cfg || msg, cfg);
+  const restart = S.SETTINGS.some((st) => st.map && next[st.key] !== cfg[st.key]);
+  const timeChanged = next.time !== cfg.time, filterChanged = next.filter !== cfg.filter;
+  cfg = next;
+  wOff = S.weaponsOff(cfg);
+  for (const p of players.values()) if (wOff[p.weapon]) { p.laserOn = false; p.flameOn = false; p.defOn = false; }
+  if (timeChanged) {
+    roundEndAt = cfg.time ? roundStart + cfg.time * 60000 : 0;
+    if (roundEndAt && roundEndAt < now() + 10000) roundEndAt = now() + 10000; // don't end a round instantly
+  }
+  if (filterChanged) for (const p of players.values()) if (!p.bot) p.name = displayName(p.rawName || p.name);
+  if (restart) setMode(cfg.mode);
+  return restart;
+}
+// Round over: announce the winner (id 0 = nobody scored) and start a new map 6 s later.
+function finishRound(winner, reason) {
+  if (roundOverAt) return;
+  roundOverAt = now() + 6000;
+  roundEndAt = 0;
+  const team = winner && winner.team !== undefined && winner.isTeam ? winner.team : -1;
+  broadcast({ t: 'win', id: winner && !winner.isTeam ? winner.id : 0, name: winner ? winner.name : '', team, reason, mode });
+  console.log(`[round] ${winner ? winner.name : 'nobody'} wins (${reason})`);
+}
+function leader() {
+  if (mode === 'ctf') {
+    if (teamScore[0] === teamScore[1]) return null;
+    const t = teamScore[0] > teamScore[1] ? 0 : 1;
+    return { isTeam: true, team: t, name: TEAM_NAMES[t] + ' team' };
+  }
+  let best = null;
+  for (const p of players.values()) {
+    if (!p.joined) continue;
+    const score = mode === 'harvest' ? p.gems * 1000 + p.kills : p.kills * 1000 - p.deaths;
+    if (!best || score > best.score) best = { p, score };
+  }
+  if (!best || (mode === 'harvest' ? best.p.gems : best.p.kills) <= 0) return null;
+  return best.p;
+}
+
+// Tell everyone when someone is about to win, so the end of a round never comes out of nowhere:
+// a first warning within ~20% of the crystal target, and again at the last few.
+let timeWarned = false;
+function warnNearWin(p, left) {
+  const first = Math.max(3, Math.round(cfg.target * 0.2));
+  const stage = left <= 2 ? 2 : left <= first ? 1 : 0;
+  if (!stage || (p.warnedLeft || 0) >= stage) return;
+  p.warnedLeft = stage;
+  broadcast({ t: 'near', id: p.id, left });
+}
+
+// The player wearing the crown: alone in the lead (kills in Deathmatch, crystals in Harvester).
+function crownHolder() {
+  if (mode === 'ctf') return null;
+  let best = null, bs = 0, tie = false;
+  for (const p of players.values()) {
+    if (!p.joined) continue;
+    const s = mode === 'harvest' ? p.gems : p.kills;
+    if (s > bs) { bs = s; best = p; tie = false; } else if (s === bs && s > 0) tie = true;
+  }
+  return tie ? null : best;
+}
+
+let nextId = 1;
+let nextProjId = 1;
+let nextCrateId = 1;
+let lastCrateAt = Date.now();
+
+// The game clock. It stops while the game is paused, so every timer (round, power-ups, events, cooldowns)
+// simply waits.
+let pausedAt = 0, pausedTotal = 0, pausedBy = '';
+const now = () => (pausedAt || Date.now()) - pausedTotal;
+function setPause(on, by) {
+  if (!!pausedAt === on) return;
+  if (on) { pausedAt = Date.now(); pausedBy = by; }
+  else { pausedTotal += Date.now() - pausedAt; pausedAt = 0; }
+  broadcast({ t: 'pause', on: on ? 1 : 0, by, endsIn: roundEndAt ? Math.max(0, roundEndAt - now()) : 0 });
+  console.log(`[pause] ${on ? 'paused' : 'resumed'} by ${by}`);
+}
+const rand = (a, b) => a + Math.random() * (b - a);
+
+function send(p, msg) {
+  if (p.ws && p.ws.readyState === 1) p.ws.send(JSON.stringify(msg));
+}
+function broadcast(msg) {
+  const s = JSON.stringify(msg);
+  for (const p of players.values()) if (p.ws && p.ws.readyState === 1 && p.joined) p.ws.send(s);
+}
