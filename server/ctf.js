@@ -25,10 +25,9 @@ function assignTeams() {
 function setupFlags() {
   flags.length = 0;
   if (mode !== 'ctf') return;
-  for (const team of [0, 1]) {
-    const s = findSpawn(team === 0 ? [140, 420] : [C.MAP_W - 420, C.MAP_W - 140], true);
-    flags.push({ team, hx: s.x, hy: s.y, x: s.x, y: s.y, vy: 0, carrier: 0, home: true, dropAt: 0 });
-  }
+  // the map is a mirror image (see Terrain.mirror), so Blue's base is the mirror image of Red's
+  const s = findSpawn([140, 420], true);
+  for (const [team, x] of [[0, s.x], [1, C.MAP_W - s.x]]) flags.push({ team, hx: x, hy: s.y, x, y: s.y, vy: 0, carrier: 0, home: true, dropAt: 0 });
 }
 function flagHome(f) { f.x = f.hx; f.y = f.hy; f.vy = 0; f.carrier = 0; f.home = true; }
 function dropFlag(p) {

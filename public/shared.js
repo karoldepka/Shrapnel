@@ -317,7 +317,7 @@
     this.seed = seed >>> 0;
     this.style = STYLES[style] ? style | 0 : 0;
     const num = (v, d) => (isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : d);
-    this.opts = { cover: num(opts.cover, 0), land: num(opts.land, 0), hard: num(opts.hard, 1), water: Number(opts.water) === 0 ? 0 : 1, roof: num(opts.roof, 0), movers: num(opts.movers, 1), rocks: num(opts.rocks, 1), pads: num(opts.pads, 1), portals: num(opts.portals, 1) };
+    this.opts = { cover: num(opts.cover, 0), land: num(opts.land, 0), hard: num(opts.hard, 1), water: Number(opts.water) === 0 ? 0 : 1, roof: num(opts.roof, 0), movers: num(opts.movers, 1), rocks: num(opts.rocks, 1), pads: num(opts.pads, 1), portals: num(opts.portals, 1), mirror: Number(opts.mirror) ? 1 : 0 };
     this.w = C.MAP_W;
     this.h = C.MAP_H;
     this.cell = CELL;
@@ -558,17 +558,20 @@
     this.addMaterials(s);
     this.addMovers(s);
     this.addGadgets();
+    if (this.opts.mirror) this.mirror();
   };
 
   // Jump pads (a steel plate on flat ground that throws you high up) and portal pairs (step into one,
   // come out of the other with your speed). Seeded, so server and clients agree.
   Terrain.prototype.addGadgets = function () {
     const rnd = mulberry32((this.seed ^ 0x9ad5) >>> 0), o = this.opts;
-    const nPads = Math.max(0, Math.round(o.pads * 4)), nPortals = Math.max(0, Math.min(3, Math.round(o.portals)));
+    const half = o.mirror ? 2 : 1; // mirrored maps: place on the left half, mirror() copies them over
+    const nPads = Math.max(0, Math.round((o.pads * 4) / half)), nPortals = Math.max(0, Math.min(3, Math.ceil(Math.round(o.portals) / half)));
+    const xMax = o.mirror ? this.w / 2 - 40 : this.w - 120, minPortal = o.mirror ? 560 : 900;
     const open = (x, y, r) => { for (let a = 0; a < 8; a++) { const ang = a * 0.785; if (this.value(x + Math.cos(ang) * r, y + Math.sin(ang) * r) >= 0.5) return false; } return this.value(x, y) < 0.5; };
     const nearMover = (x, y, d) => this.movers.some((m) => Math.hypot(m.cx - x, m.cy - y) < d + 80);
     for (let tries = 0; tries < 300 && this.pads.length < nPads; tries++) {
-      const x = 120 + rnd() * (this.w - 240);
+      const x = 120 + rnd() * (xMax - 120);
       // a random floor in this column (not the roof's top)
       const floors = [];
       for (let y = this.underRoof(x, 60), s; (s = this.surfaceBelow(x, y)) !== null; y = s + 24) floors.push(s);
@@ -582,12 +585,32 @@
       this.pads.push({ x, y: y - 3 });
     }
     for (let tries = 0; tries < 600 && this.portals.length < nPortals; tries++) {
-      const pick = () => { const x = 140 + rnd() * (this.w - 280), y = 150 + rnd() * 760; return open(x, y, 30) && !nearMover(x, y, 60) ? [x, y] : null; };
+      const pick = () => { const x = 140 + rnd() * (xMax - 140), y = 150 + rnd() * 760; return open(x, y, 30) && !nearMover(x, y, 60) ? [x, y] : null; };
       const a = pick(), b = pick();
-      if (!a || !b || Math.hypot(a[0] - b[0], a[1] - b[1]) < 900) continue;
+      if (!a || !b || Math.hypot(a[0] - b[0], a[1] - b[1]) < minPortal) continue;
       if (this.portals.some((p) => Math.min(Math.hypot(p.ax - a[0], p.ay - a[1]), Math.hypot(p.bx - a[0], p.by - a[1]), Math.hypot(p.ax - b[0], p.ay - b[1]), Math.hypot(p.bx - b[0], p.by - b[1])) < 220)) continue;
       this.portals.push({ ax: a[0], ay: a[1], bx: b[0], by: b[1] });
     }
+  };
+  // Capture the flag: make the map a mirror image, so neither team's side is better. The right half of
+  // the land (with its materials, roof, buildings and boulders) becomes a copy of the left half, and the
+  // platforms, jump pads and portals (only placed on the left) get mirrored twins.
+  Terrain.prototype.mirror = function () {
+    const nw = this.nw, nh = this.nh, W = (nw - 1) * CELL;
+    for (let j = 0; j < nh; j++) for (let i = Math.ceil(nw / 2); i < nw; i++) {
+      this.f[j * nw + i] = this.f[j * nw + (nw - 1 - i)];
+      this.mat[j * nw + i] = this.mat[j * nw + (nw - 1 - i)];
+    }
+    for (const a of [this.roofTopY, this.roofBotY]) if (a) for (let i = Math.ceil(nw / 2); i < nw; i++) a[i] = a[nw - 1 - i];
+    const mx = (x) => W - x;
+    for (const m of this.movers.slice()) {
+      const c = Object.assign({}, m, { cx: mx(m.cx), parts: m.parts.map(([dx, dy, w, h]) => [-dx, dy, w, h]) });
+      if (m.type === 'swing') { c.px = mx(m.px); c.amp = -m.amp; } else { c.x0 = mx(m.x0); c.x1 = mx(m.x1); }
+      this.movers.push(c);
+    }
+    for (const p of this.pads.slice()) this.pads.push({ x: mx(p.x), y: p.y });
+    for (const p of this.portals.slice()) this.portals.push({ ax: mx(p.ax), ay: p.ay, bx: mx(p.bx), by: p.by });
+    this.setTime(0);
   };
   // The portal end (x, y) touches, as [fromX, fromY, toX, toY], or null.
   Terrain.prototype.portalAt = function (x, y, r) {
@@ -640,6 +663,7 @@
     for (let n = 0, tries = 0; n < count && tries < count * 12; tries++) {
       const x = 180 + rnd() * (this.w - 360);
       if (placed.some((px) => Math.abs(px - x) < 190)) continue;
+      if (o.mirror && Math.abs(x - this.w / 2) < 110) continue; // mirrored maps: nothing cut in half at the centre line
       const top = this.surfaceBelow(x, this.underRoof(x, 90));
       const kind = (rnd() * 6) | 0;
       if (top === null || kind === 4) { // floating platform: a steel deck with brick parapets and a little brick hut for cover
@@ -781,12 +805,13 @@
   // Each runs along its path by a phase angle `a`; when the next step would push it into the terrain it
   // turns back (dir flips). The server steps them and sends a/dir in snapshots; clients predict between.
   Terrain.prototype.addMovers = function (s) {
-    const n = Math.max(0, Math.round(this.opts.movers * 4));
+    const n = Math.max(0, Math.round(this.opts.movers * 4 / (this.opts.mirror ? 2 : 1)));
     if (!n) return;
+    const xMax = this.opts.mirror ? this.w / 2 - 120 : this.w - 220; // mirrored maps: the left half, copied over later
     const rnd = mulberry32((this.seed ^ 0xa11ce) >>> 0);
     const free = (x, y, r) => { for (let a = 0; a < 8; a++) { const ang = a * 0.785; if (this.value(x + Math.cos(ang) * r, y + Math.sin(ang) * r) >= 0.5) return false; } return this.value(x, y) < 0.5; };
     for (let tries = 0; tries < 400 && this.movers.length < n; tries++) {
-      const x = 220 + rnd() * (this.w - 440), y = 230 + rnd() * 650, kind = this.movers.length % 4;
+      const x = 220 + rnd() * (xMax - 220), y = 230 + rnd() * 650, kind = this.movers.length % 4;
       if (!free(x, y, kind === 3 ? 72 : 46)) continue;
       if (this.movers.some((m) => Math.hypot(m.cx - x, m.cy - y) < 260)) continue;
       const per = 3.5 + rnd() * 3, ph = rnd() * 6.283;
@@ -802,12 +827,12 @@
         if (y1 - y0 < 120) continue;
         this.movers.push({ type: 'lift', cx: x, cy: y, x0: x, y0: y0 + 10, x1: x, y1: y1 - 10, per, ph, w: 30, h: 5 });
       } else if (kind === 2) { // slider: back and forth sideways
-        let x1 = x; while (x1 < x + 300 && free(x1 + 40, y, 30)) x1 += 6;
+        let x1 = x; while (x1 < x + 300 && x1 < xMax && free(x1 + 40, y, 30)) x1 += 6;
         let x0 = x; while (x0 > x - 300 && free(x0 - 40, y, 30)) x0 -= 6;
         if (x1 - x0 < 140) continue;
         this.movers.push({ type: 'slide', cx: x, cy: y, x0, y0: y, x1, y1: y, per, ph, w: 32, h: 5 });
       } else { // moving bunker: a steel box with a roof and low doors on both sides, sliding (or lifting)
-        let x1 = x; while (x1 < x + 340 && free(x1 + 60, y, 34)) x1 += 6;
+        let x1 = x; while (x1 < x + 340 && x1 < xMax && free(x1 + 60, y, 34)) x1 += 6;
         let x0 = x; while (x0 > x - 340 && free(x0 - 60, y, 34)) x0 -= 6;
         const parts = [[0, 18, 46, 4], [0, -20, 50, 4], [-44, -10, 3, 7], [44, -10, 3, 7]];
         if (x1 - x0 >= 160) { this.movers.push({ type: 'slide', bunker: true, cx: x, cy: y, x0, y0: y, x1, y1: y, per: per * 1.6, ph, w: 50, h: 24, parts }); continue; }
