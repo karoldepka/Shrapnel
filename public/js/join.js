@@ -40,8 +40,10 @@ SKINS.forEach((label, i) => {
 });
 const PREVIEW_W = Math.max(0, WEAPONS.findIndex((w) => w.key === 'shotgun')); // small gun, keeps the face visible
 function drawSkinPreviews() {
-  if (!joinEl.classList.contains('hidden')) {
-    const main = ctx;
+  requestAnimationFrame(drawSkinPreviews);
+  if (joinEl.classList.contains('hidden')) return;
+  const main = ctx;
+  try { // (always hand the game its own canvas back, whatever happens here)
     for (let i = 0; i < skinCards.length; i++) {
       ctx = skinCards[i].cx;
       ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, 128, 112);
@@ -49,11 +51,11 @@ function drawSkinPreviews() {
       const run = Math.sin(time * 0.8) * 160; // sway back and forth to show the wings move
       drawNinja(16, 17, chosenColor, -0.3, 1, PREVIEW_W, 0, time * 10, run, i);
     }
-    ctx = main;
-  }
-  requestAnimationFrame(drawSkinPreviews);
+  } finally { ctx = main; }
 }
-requestAnimationFrame(drawSkinPreviews);
+// drawNinja lives in a later script: start once every script has loaded (on a slow connection frames
+// get drawn between scripts)
+window.addEventListener('load', () => requestAnimationFrame(drawSkinPreviews));
 
 playBtn.onclick = () => {
   initAudio();
