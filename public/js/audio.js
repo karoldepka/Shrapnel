@@ -132,6 +132,12 @@ function brass(vol, f, dur, delay = 0) {
   lp.connect(g).connect(master);
 }
 const sfx = {
+  // the lead changed hands: up-chime (you lead), a hanging two-tone (tied), a falling pair (you lost it)
+  lead(k) {
+    if (k === 'lead') [[784, 0], [988, 0.09], [1175, 0.18]].forEach(([f, d]) => bell(0.11, f, 0.45, d));
+    else if (k === 'tied') [[880, 0], [880 * 1.414, 0.12], [880, 0.24]].forEach(([f, d]) => bell(0.09, f, 0.35, d));
+    else { brass(0.05, 392, 0.22, 0); brass(0.05, 311, 0.45, 0.22); }
+  },
   // you (or your team) won: a short fanfare, ta-ta-ta-taaa, ending on a big chord with a cymbal swell
   fanfare() {
     const N = { G4: 392, C5: 523.3, E5: 659.3, G5: 784, C6: 1046.5 };

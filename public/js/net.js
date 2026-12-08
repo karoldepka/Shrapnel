@@ -89,7 +89,7 @@ function handle(m) {
       buildTerrain(m.seed, m.style | 0, [], m.opts);
       applyMatchInfo(m);
       projs.clear(); crates.clear(); gems.clear(); particles.length = 0; fires = [];
-      winBanner = null;
+      winBanner = null; leadState = null;
       feed.push({ parts: [['New round · ' + (STYLES[m.style | 0] || STYLES[0]).name, '#ffd59a']], t: 6 });
       break;
     case 'pause':
@@ -200,6 +200,35 @@ function handle(m) {
   while (feed.length > 6) feed.shift();
 }
 
+// Where you stand: 'lead' (alone in front), 'tied' (sharing the top score) or 'behind'. Changes get a
+// sound and a short announcement: you took the lead, you're tied for it, you lost it.
+let leadState = null;
+function leadOf(m) {
+  if (gameMode === 'ctf') {
+    if (!m.ts || !(me.team >= 0)) return null;
+    const a = m.ts[me.team], b = m.ts[1 - me.team];
+    return a === 0 && b === 0 ? 'none' : a > b ? 'lead' : a === b ? 'tied' : 'behind';
+  }
+  const score = (k, g) => (gameMode === 'harvest' ? g || 0 : k || 0);
+  const mine = score(me.kills, me.gems);
+  let top = 0;
+  for (const r of remotes.values()) top = Math.max(top, score(r.kills, r.gems));
+  if (!remotes.size || (mine === 0 && top === 0)) return 'none';
+  return mine > top ? 'lead' : mine === top ? 'tied' : 'behind';
+}
+function checkLead(m) {
+  const s = leadOf(m);
+  if (s === null || roundOverAt()) return;
+  const was = leadState;
+  leadState = s;
+  if (was === null || was === s || s === 'none') return;
+  const team = gameMode === 'ctf';
+  const say = (txt, col) => { if (!announce || announce.t <= 0.3) showAnnounce(txt, col, 1.6); }; // (not over a more important one)
+  if (s === 'lead') { say(team ? 'YOUR TEAM LEADS' : 'YOU TOOK THE LEAD', '#ffd34a'); sfx.lead('lead'); }
+  else if (s === 'tied') { say(team ? 'SCORES TIED' : 'TIED FOR THE LEAD', '#cfd6ff'); sfx.lead('tied'); }
+  else if (was === 'lead' || was === 'tied') { say(team ? 'YOUR TEAM IS BEHIND' : 'YOU LOST THE LEAD', '#ff7a6a'); sfx.lead('lost'); }
+}
+const roundOverAt = () => !!winBanner;
 function showAnnounce(text, color, t, sub) { announce = { text, color, t, max: t, sub }; }
 function flagFx(m) {
   const who = m.id ? nameOf(m.id) : null, fc = TEAM_COLORS[m.team], fname = TEAM_NAMES[m.team] + ' flag';
@@ -267,6 +296,7 @@ function onSnap(m) {
     if (wasDead && r.alive) { r.x = p.x; r.y = p.y; }
   }
   for (const id of remotes.keys()) if (!seen.has(id)) remotes.delete(id);
+  checkLead(m);
 
   const pseen = new Set();
   for (const q of m.pr) {
