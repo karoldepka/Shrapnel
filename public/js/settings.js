@@ -128,10 +128,32 @@ function buildCfgForm(el, values) {
         return cb;
       });
       row.items = st.list.map(([k, name], i) => ({ el: cbs[i].parentNode, text: (k + ' ' + name).toLowerCase() }));
+      // whole groups at once (e.g. all shields): a chip per group, lit when all of it is on
+      let paintGroups = () => {};
+      if (st.groups) {
+        const gl = document.createElement('div'); gl.className = 'wgroups';
+        const chips = st.groups.map(([name, keys]) => {
+          const idx = keys.map((k) => st.list.findIndex(([lk]) => lk === k)).filter((i) => i >= 0);
+          const b = document.createElement('button'); b.type = 'button'; b.className = 'wgrp'; b.textContent = name;
+          b.title = 'Switch all of these on or off: ' + idx.map((i) => st.list[i][1]).join(', ');
+          b.onclick = () => {
+            const on = !idx.every((i) => cbs[i].checked);
+            if (!on && st.keepOne && cbs.every((c, i) => !c.checked || idx.includes(i))) return; // keep at least one
+            for (const i of idx) cbs[i].checked = on;
+            paintGroups();
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+          };
+          gl.appendChild(b);
+          return { b, idx };
+        });
+        paintGroups = () => { for (const { b, idx } of chips) { const n = idx.filter((i) => cbs[i].checked).length; b.classList.toggle('on', n === idx.length); b.classList.toggle('part', n > 0 && n < idx.length); } };
+        box.addEventListener('change', () => paintGroups());
+        d.appendChild(gl);
+      }
       d.appendChild(box); el.appendChild(d);
       inputs[st.key] = {
         get: () => st.list.filter((_, i) => !cbs[i].checked).map(([k]) => k).join(','),
-        set: (v) => { const off = String(v || '').split(','); st.list.forEach(([k], i) => { cbs[i].checked = !off.includes(k); }); },
+        set: (v) => { const off = String(v || '').split(','); st.list.forEach(([k], i) => { cbs[i].checked = !off.includes(k); }); paintGroups(); },
       };
       continue;
     }

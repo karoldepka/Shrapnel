@@ -253,6 +253,15 @@
   // Match + map settings. Server validates against these choices, clients build their menus from them.
   // `only`: shown for that mode only. `map`: changing it generates a new map.
   // `num: [min, max]`: besides the listed choices any number in that range is allowed (custom entry).
+  // weapon families, to switch a whole group on or off at once (settings and character builds)
+  const WEAPON_GROUPS = [
+    ['Explosives', ['bazooka', 'grenade', 'cluster', 'missile', 'rockets', 'mine', 'sticky', 'dynamite', 'hopper', 'vortex', 'drill', 'airstrike']],
+    ['Guns', ['shotgun', 'mg', 'sniper', 'rail', 'ricochet', 'boomerang', 'caltrops']],
+    ['Energy', ['laser', 'tesla']],
+    ['Fire', ['flame', 'molotov', 'napalm']],
+    ['Shields', ['bubble', 'deflector']],
+    ['Utility', ['teleport', 'mudball']],
+  ];
   const SETTINGS = [
     { key: 'mode', label: 'Mode', def: 'dm', map: true, ch: [['dm', 'Deathmatch'], ['harvest', 'Harvester (crystals)'], ['ctf', 'Capture the flag (teams)']] },
     { key: 'time', label: 'Time limit (min)', def: 0, num: [0, 600], unit: ' min', ch: [[0, 'No limit'], [2, '2 min'], [3, '3 min'], [5, '5 min'], [10, '10 min'], [15, '15 min'], [20, '20 min'], [30, '30 min']] },
@@ -278,7 +287,7 @@
     { key: 'wind', label: 'Wind', grp: 'Weapons', def: 1, num: [0, 5], ch: [[0, 'Off'], [1, 'Light'], [2, 'Strong'], [3, 'Gale']] },
     { key: 'mturn', label: 'Missile turn rate', grp: 'Weapons', def: 2, num: [0.25, 8], unit: '×', ch: [[1, 'Classic'], [2, 'Agile'], [3, 'Very agile'], [5, 'Insane']] },
     // comma-separated weapon keys nobody can use (see weaponsOff); at least one weapon always stays on
-    { key: 'off', label: 'Weapons allowed (untick to disable)', grp: 'Weapons', def: 'teleport', keepOne: true, list: WEAPONS.map((w) => [w.key, w.name]) },
+    { key: 'off', label: 'Weapons allowed (untick to disable)', grp: 'Weapons', def: 'teleport', keepOne: true, list: WEAPONS.map((w) => [w.key, w.name]), groups: WEAPON_GROUPS },
     { key: 'style', label: 'Map style', def: -1, map: true, ch: [[-1, 'Random']].concat(STYLES.map((st, i) => [i, st.name])) },
     { key: 'cover', label: 'Land cover (%)', def: 0, map: true, num: [0, 95], unit: '%', ch: [[0, 'Auto (per style)'], [15, '15%'], [25, '25%'], [35, '35%'], [50, '50%'], [65, '65%'], [80, '80%']] },
     { key: 'land', label: 'Land thickness', def: 0, map: true, num: [-5, 5], ch: [[-2, 'Very little'], [-1, 'Less'], [0, 'Normal'], [1, 'More'], [2, 'Lots']] },
@@ -1596,7 +1605,7 @@
   }
 
   const Shared = { C, WEAPONS, STYLES, SETTINGS, cleanSettings, weaponsOff, TUNABLES, applyTuning, cleanTune, Terrain, Phys, hash2, fbm, valueNoise, mulberry32,
-    BUILD_STATS, STAT_DEF, weaponCost, buildPool, defaultBuild, buildCost, cleanBuild, buildOff, buildMods };
+    BUILD_STATS, STAT_DEF, weaponCost, buildPool, defaultBuild, buildCost, cleanBuild, buildOff, buildMods, WEAPON_GROUPS };
   if (typeof module !== 'undefined' && module.exports) module.exports = Shared;
   else root.Shared = Shared;
 })(this);

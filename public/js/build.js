@@ -51,6 +51,25 @@ function buildEditor(el, matchOff, onChange) {
     inp.onkeydown = (e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); setStat(st.key, myBuild[st.key] + (e.key === 'ArrowUp' ? 1 : -1)); } };
   }
   const wt = document.createElement('div'); wt.className = 'bsub'; wt.textContent = 'Weapons you carry (cost in points)'; el.appendChild(wt);
+  // whole weapon groups at once
+  const gl = document.createElement('div'); gl.className = 'wgroups'; el.appendChild(gl);
+  const chips = WEAPON_GROUPS.map(([name, keys]) => {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'wgrp'; b.textContent = name;
+    b.title = 'Carry all of these, or none';
+    b.onclick = () => {
+      const off = matchOff(), idx = keys.map((k) => WEAPONS.findIndex((w) => w.key === k)).filter((i) => i >= 0 && !off[i]);
+      const no = new Set(String(myBuild.woff || '').split(',').filter(Boolean));
+      const allOn = idx.every((i) => !no.has(WEAPONS[i].key));
+      for (const i of idx) { if (allOn) no.add(WEAPONS[i].key); else no.delete(WEAPONS[i].key); }
+      if (no.size >= WEAPONS.length || WEAPONS.every((w, i) => off[i] || no.has(w.key))) return; // at least one weapon
+      const before = myBuild.woff;
+      myBuild.woff = [...no].join(',');
+      if (spare() < 0) { myBuild.woff = before; left.classList.add('bover'); setTimeout(() => render(), 500); return; } // can't afford them all
+      changed();
+    };
+    gl.appendChild(b);
+    return { b, keys };
+  });
   const wbox = document.createElement('div'); wbox.className = 'wchecks'; el.appendChild(wbox);
   const cbs = WEAPONS.map((w, i) => {
     const lab = document.createElement('label'); lab.className = 'wchk';
@@ -86,6 +105,7 @@ function buildEditor(el, matchOff, onChange) {
       r.fill.className = v > STAT_DEF * 3 ? 'huge' : v === 0 ? 'zero' : '';
     }
     const no = String(myBuild.woff || '').split(',');
+    for (const { b, keys } of chips) { const n = keys.filter((k) => !no.includes(k)).length; b.classList.toggle('on', n === keys.length); b.classList.toggle('part', n > 0 && n < keys.length); }
     WEAPONS.forEach((w, i) => {
       cbs[i].checked = !no.includes(w.key);
       cbs[i].disabled = !!off[i];
