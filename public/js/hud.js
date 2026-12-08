@@ -40,7 +40,7 @@ function drawHud() {
   // rope range hint: dim crosshair if target beyond rope reach
   if (me.alive && me.rope.state === 0) {
     const wx = cam.x + mouse.x / zoom, wy = cam.y + mouse.y / zoom;
-    if (Math.hypot(wx - me.x, wy - me.y) > C.ROPE_MAX) {
+    if (Math.hypot(wx - me.x, wy - me.y) > Phys.ropeMax(me)) {
       ctx.fillStyle = 'rgba(255,120,100,0.8)';
       ctx.font = '10px system-ui, sans-serif'; ctx.textAlign = 'left';
       ctx.fillText('out of rope range', cx + 14, cy + 16);
@@ -69,10 +69,11 @@ function drawHud() {
   }
   ctx.font = 'bold 13px system-ui, sans-serif'; ctx.textAlign = 'left';
   ctx.fillStyle = me.color; ctx.fillText(me.name, px + 12, py + 20);
-  const hpw = 130, hp = me.alive ? me.hp : 0;
+  const hpw = 130, hp = me.alive ? me.hp : 0, mhp = me.maxHp || C.MAX_HP, fr = hp / mhp;
   ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fillRect(px + 12, py + 30, hpw, 10);
-  ctx.fillStyle = hp > 50 ? '#5fe07a' : hp > 25 ? '#ffc94a' : '#ff5b4a';
-  ctx.fillRect(px + 12, py + 30, (hpw * hp) / C.MAX_HP, 10);
+  ctx.fillStyle = fr > 0.5 ? '#5fe07a' : fr > 0.25 ? '#ffc94a' : '#ff5b4a';
+  ctx.fillRect(px + 12, py + 30, hpw * Math.min(1, fr), 10);
+  if (fr > 1) { ctx.fillStyle = '#b48cff'; ctx.fillRect(px + 12, py + 30, hpw * Math.min(1, fr - 1), 4); } // over the max (starting health)
   if (me.armor > 0) { ctx.fillStyle = '#8fc0ff'; ctx.fillRect(px + 12, py + 42, (hpw * me.armor) / 100, 4); }
   ctx.fillStyle = '#fff'; ctx.font = '11px system-ui, sans-serif';
   ctx.fillText(`${Math.round(hp)} HP` + (me.armor > 0 ? ` · ${Math.round(me.armor)} armor` : ''), px + 12, py + 58);

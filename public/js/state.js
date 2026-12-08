@@ -2,7 +2,8 @@
 // the camera, input state, DOM handles and the canvas size.
 'use strict';
 
-const { C, WEAPONS, STYLES, SETTINGS, cleanSettings, weaponsOff, TUNABLES, applyTuning, Terrain, Phys, hash2, fbm, valueNoise } = window.Shared;
+const { C, WEAPONS, STYLES, SETTINGS, cleanSettings, weaponsOff, TUNABLES, applyTuning, Terrain, Phys, hash2, fbm, valueNoise,
+  BUILD_STATS, STAT_DEF, weaponCost, buildPool, defaultBuild, buildCost, cleanBuild, buildOff, buildMods } = window.Shared;
 let theme = THEMES.meadow;
 let lastDigSfx = 0, lastRemoteDigSfx = 0, lastRicSfx = 0;
 const DIG_R = 10; // must match DIG_RADIUS in server.js

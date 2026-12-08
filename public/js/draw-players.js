@@ -178,7 +178,7 @@ function drawNinja(x, y, color, aim, facing, weapon, charge, walkPhase, vx) {
 }
 
 // name, health (+ armor) bar, and in Harvester how many crystals they carry
-function drawTag(x, y, name, color, hp, armor, gemsN) {
+function drawTag(x, y, name, color, hp, armor, gemsN, maxHp = 100) {
   ctx.font = 'bold 7px system-ui, sans-serif';
   ctx.textAlign = 'center';
   const showGems = gameMode === 'harvest';
@@ -196,8 +196,9 @@ function drawTag(x, y, name, color, hp, armor, gemsN) {
   }
   ctx.fillStyle = 'rgba(0,0,0,0.6)';
   ctx.fillRect(x - 10, y - 16, 20, 3);
-  ctx.fillStyle = hp > 50 ? '#5fe07a' : hp > 25 ? '#ffc94a' : '#ff5b4a';
-  ctx.fillRect(x - 10, y - 16, (20 * Math.max(0, hp)) / 100, 3);
+  const fr = Math.max(0, hp) / Math.max(1, maxHp);
+  ctx.fillStyle = fr > 0.5 ? '#5fe07a' : fr > 0.25 ? '#ffc94a' : '#ff5b4a';
+  ctx.fillRect(x - 10, y - 16, 20 * Math.min(1, fr), 3);
   if (armor > 0) { ctx.fillStyle = '#8fc0ff'; ctx.fillRect(x - 10, y - 13, (20 * armor) / 100, 1.5); }
 }
 

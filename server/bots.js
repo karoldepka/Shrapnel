@@ -108,7 +108,7 @@ module.exports = function createBots(api) {
   const bots = () => [...api.players.values()].filter((p) => p.bot);
   const humans = () => [...api.players.values()].filter((p) => !p.bot && p.joined).length;
   // ready to fire and not switched off in the match settings
-  const cdReady = (p, wi) => !api.weaponOff(wi) && api.now() - (p.lastFire[wi] || 0) > WEAPONS[wi].cooldown * 1000;
+  const cdReady = (p, wi) => !api.weaponOff(wi, p) && api.now() - (p.lastFire[wi] || 0) > WEAPONS[wi].cooldown * 1000;
 
   function makeBot() {
     const used = new Set([...api.players.values()].map((p) => p.name));
@@ -142,7 +142,7 @@ module.exports = function createBots(api) {
 
     // Rate the direct-fire weapons for this situation (range + line of sight + what's ready).
     let bestDirect = null;
-    const consider = (score, plan) => { if (api.weaponOff(plan.w)) return; score *= rand(0.85, 1.15); if (!bestDirect || score > bestDirect.score) bestDirect = { score, plan }; };
+    const consider = (score, plan) => { if (api.weaponOff(plan.w, p)) return; score *= rand(0.85, 1.15); if (!bestDirect || score > bestDirect.score) bestDirect = { score, plan }; };
     if (los) {
       if (dist < 190 && (p.fuel ?? 1) > 0.35) consider(dist < 120 ? 10.5 : 7.5, { w: FLAME, angle: direct, power: 1, hold: rand(0.8, 1.6), aimOff: gauss() * D.aimErr * 0.5 });
       if (dist < 240 && cdReady(p, SHOTGUN)) consider(dist < 130 ? 10 : 7, { w: SHOTGUN, angle: direct + gauss() * D.aimErr, power: 1 });
@@ -235,12 +235,12 @@ module.exports = function createBots(api) {
   }
   function tryRope(T, p, b, dir, emergency) {
     const ai = p.ai;
-    if (ai.ropeCd > 0 || b.rope.state !== 0) return false;
+    if (ai.ropeCd > 0 || b.rope.state !== 0 || Phys.ropeMax(b) < 8) return false;
     const degs = emergency ? [-90, -70, -110, -55, -125, -40, -140, -20, -160] : [-60, -45, -75, -32, -88, -105, -20];
     for (const d of degs) {
       let ang = (d * Math.PI) / 180;
       if (dir < 0) ang = Math.PI - ang;
-      const ex = b.x + Math.cos(ang) * C.ROPE_MAX * 0.95, ey = b.y + Math.sin(ang) * C.ROPE_MAX * 0.95;
+      const ex = b.x + Math.cos(ang) * Phys.ropeMax(b) * 0.95, ey = b.y + Math.sin(ang) * Phys.ropeMax(b) * 0.95;
       const h = T.raycast(b.x, b.y, ex, ey, R + 2, 0);
       if (h && h.t > 45) {
         Phys.fireRope(b, ang);
@@ -396,7 +396,7 @@ module.exports = function createBots(api) {
     if (tgt && tgt.alive) { p.cursorX = tgt.x; p.cursorY = tgt.y; }
 
     // ---- weapons
-    if (ai.pending && api.weaponOff(ai.pending.w)) ai.pending = null; // switched off mid-plan
+    if (ai.pending && api.weaponOff(ai.pending.w, p)) ai.pending = null; // switched off mid-plan
     p.digOn = false;
     p.flameOn = false;
     p.defOn = false;
@@ -405,7 +405,7 @@ module.exports = function createBots(api) {
     ai.scanT = (ai.scanT || 0) - dt;
     if (ai.scanT <= 0 && !(ai.shieldT > 0)) {
       ai.scanT = 0.1;
-      if ((p.defEnergy ?? 1) > 0.3 && !(p.bubbleUntil > api.now()) && !api.weaponOff(DEFLECT)) {
+      if ((p.defEnergy ?? 1) > 0.3 && !(p.bubbleUntil > api.now()) && !api.weaponOff(DEFLECT, p)) {
         for (const q of api.projectiles()) {
           if (q.owner === p.id || q.stuck || q.att || q.dead || q.pulling) continue;
           const dx = b.x - q.x, dy = b.y - q.y, d = Math.hypot(dx, dy), sp = Math.hypot(q.vx, q.vy);

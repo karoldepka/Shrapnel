@@ -21,7 +21,7 @@ function connect() {
   ws.onopen = () => {
     connected = true;
     statusEl.textContent = 'Generating terrain…';
-    net({ t: 'join', name: me.name, color: me.color, bots: Number(botsEl.value), diff: document.getElementById('diff').value, cfg: joinForm.get(), tok: sessionTok });
+    net({ t: 'join', name: me.name, color: me.color, bots: Number(botsEl.value), diff: document.getElementById('diff').value, cfg: joinForm.get(), tok: sessionTok, build: myBuild });
   };
   ws.onmessage = (ev) => {
     let m;
@@ -74,7 +74,8 @@ function handle(m) {
       break;
     case 'spawn':
       me.x = m.x; me.y = m.y; me.vx = 0; me.vy = 0;
-      me.alive = true; me.hp = C.MAX_HP; me.drownSent = false; me.jetFuel = 1; me.jetting = false;
+      takeBuild(); // your character build is taken at each spawn
+      me.alive = true; me.hp = Math.max(1, Math.round(me.maxHp * me.mods.start)); me.drownSent = false; me.jetFuel = 1; me.jetting = false;
       me.charging = false; me.charge = 0;
       resetRope();
       cam.x = me.x - W / zoom / 2; cam.y = me.y - H / zoom / 2;
@@ -238,7 +239,7 @@ function onSnap(m) {
   const seen = new Set();
   for (const p of m.p) {
     if (p.id === myId) {
-      me.hp = p.hp; me.kills = p.k; me.deaths = p.d;
+      me.hp = p.hp; me.maxHp = p.mh || C.MAX_HP; me.kills = p.k; me.deaths = p.d;
       me.laserEnergy = p.le ?? 1;
       me.heat = p.ht || {};
       me.armor = p.am || 0; me.team = p.tm ?? -1; me.streak = p.st || 0;
@@ -259,7 +260,7 @@ function onSnap(m) {
     let r = remotes.get(p.id);
     if (!r) { r = { id: p.id, x: p.x, y: p.y, walkPhase: 0 }; remotes.set(p.id, r); }
     const wasDead = !r.alive;
-    r.name = p.n; r.color = p.c; r.alive = !!p.al; r.hp = p.hp;
+    r.name = p.n; r.color = p.c; r.alive = !!p.al; r.hp = p.hp; r.maxHp = p.mh || C.MAX_HP;
     r.tx = p.x; r.ty = p.y; r.tvx = p.vx; r.tvy = p.vy; r.t = nowT;
     r.aim = p.a; r.weapon = p.w; r.charge = p.ch; r.facing = p.f; r.rope = p.r; r.kills = p.k; r.deaths = p.d; r.beam = p.lz; r.gems = p.gm || 0; r.flaming = !!p.fl; r.jet = !!p.jt; r.burning = !!p.bn;
     r.team = p.tm ?? -1; r.armor = p.am || 0; r.bot = !!p.b; r.pw = p.pw || 0; r.bubble = p.sb || 0; r.def = !!p.sd;

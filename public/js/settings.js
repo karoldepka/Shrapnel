@@ -201,10 +201,10 @@ function applyMatchInfo(m) {
   harvestTarget = curCfg.target;
   timeLimit = curCfg.time;
   deathLoss = curCfg.loss;
-  wOff = weaponsOff(curCfg);
+  refreshWOff(); // (build.js) the match's weapons + the ones your build carries
+  menuBuild.render();
   applyTuning(curCfg.tune); // the same numbers as the server, so your own movement matches
   if (curEvent && curEvent.k === 'lowgrav') C.GRAVITY = C.BASE_GRAVITY * 0.45;
-  if (wOff[me.weapon]) selectWeapon(me.weapon + 1, 1);
   roundEndAt = m.endsIn ? Date.now() + m.endsIn : 0;
 }
 const matchForm = buildCfgForm(document.getElementById('m_cfg'), {});

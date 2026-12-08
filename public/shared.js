@@ -1257,9 +1257,12 @@
   function digPoint(b, aim) {
     return { x: Math.round(b.x + Math.cos(aim) * (C.PLAYER_R + 3)), y: Math.round(b.y + Math.sin(aim) * (C.PLAYER_R + 3) - 3) };
   }
+  // the character build's movement multipliers (see buildMods); 1 = normal
+  const mod = (b, k) => (b.mods ? b.mods[k] : 1);
+  const ropeMax = (b) => C.ROPE_MAX * mod(b, 'rope');
   function digMove(T, b, aim, dt) {
     const dx = Math.cos(aim), dy = Math.sin(aim);
-    const step = C.DIG_SPEED * dt;
+    const step = C.DIG_SPEED * mod(b, 'dig') * dt;
     if (!T.circleHit(b.x + dx * (C.PLAYER_R + 3), b.y + dy * (C.PLAYER_R + 3), 15)) {
       // nothing ahead to dig into: no flying through open air, but on the ground shuffle forward/down
       if (T.circleHit(b.x, b.y, C.PLAYER_R + 2)) moveBody(T, b, dx * step, Math.max(0, dy) * step);
@@ -1279,6 +1282,7 @@
 
   function fireRope(b, angle) {
     const r = b.rope;
+    if (ropeMax(b) < 8) return; // a build without a rope
     r.state = 1;
     r.hx = b.x; r.hy = b.y;
     r.hvx = Math.cos(angle) * C.ROPE_SPEED;
@@ -1300,11 +1304,11 @@
         const mi = T.movers.length ? T.moverAt(nx, ny, 3) : -1;
         // hooked onto a moving platform: the hook rides along with it
         r.anchors.push(mi >= 0 ? { x: ax, y: ay, s: 0, m: mi, ox: ax - T.movers[mi].x, oy: ay - T.movers[mi].y } : { x: ax, y: ay, s: 0 });
-        r.len = Math.max(6, Math.min(C.ROPE_MAX, Math.hypot(b.x - ax, b.y - ay)));
+        r.len = Math.max(6, Math.min(ropeMax(b), Math.hypot(b.x - ax, b.y - ay)));
         return { x: ax, y: ay };
       }
       r.hx = nx; r.hy = ny;
-      if (Math.hypot(r.hx - b.x, r.hy - b.y) > C.ROPE_MAX || r.hy > C.WATER_Y || r.hx < -50 || r.hx > C.MAP_W + 50 || r.hy < -400) {
+      if (Math.hypot(r.hx - b.x, r.hy - b.y) > ropeMax(b) || r.hy > C.WATER_Y || r.hx < -50 || r.hx > C.MAP_W + 50 || r.hy < -400) {
         resetRope(b);
         return null;
       }
@@ -1372,7 +1376,7 @@
         const M = p.m !== undefined && T.movers[p.m];
         if (M) { p.x = M.x + p.ox; p.y = M.y + p.oy; }
       }
-      r.len = Math.max(4, Math.min(C.ROPE_MAX, total - ropeFixedLength(b)));
+      r.len = Math.max(4, Math.min(ropeMax(b), total - ropeFixedLength(b)));
     }
     if (!T.circleHit(a[0].x, a[0].y, 7)) { resetRope(b); b.ropeSnapped = true; return; }
     for (let i = a.length - 1; i >= 1; i--) {
@@ -1409,16 +1413,16 @@
     resolve(T, b, 0); // never start a step inside the terrain
     // jetpack: input.jet = held; fuel 0..1 burns while thrusting, refuels on the ground (slowly in the air)
     if (b.jetFuel === undefined) b.jetFuel = 1;
-    const jetting = !!input.jet && b.jetFuel > 0.01;
+    const jetting = !!input.jet && b.jetFuel > 0.01 && mod(b, 'jet') > 0;
     b.jetting = jetting;
     const g = b.jumpLock <= 0 && !jetting ? groundContact(T, b) : null;
     b.grounded = !!g;
-    const hs = input.haste ? C.HASTE : 1; // Haste power-up
+    const hz = input.haste ? C.HASTE : 1, hs = hz * mod(b, 'speed'); // Haste power-up; and the build's speed
     if (jetting) {
-      b.jetFuel = Math.max(0, b.jetFuel - dt / (C.JET_TIME * hs));
+      b.jetFuel = Math.max(0, b.jetFuel - dt / (C.JET_TIME * mod(b, 'jet') * hz));
       b.jetIdle = 0;
-      if (b.vy > -C.JET_UP * hs) b.vy = Math.max(-C.JET_UP * hs, b.vy - C.JET_ACC * hs * dt);
-      if (dir && b.vx * dir < C.JET_SIDE_MAX) b.vx += dir * C.JET_SIDE_ACC * dt;
+      if (b.vy > -C.JET_UP * hz) b.vy = Math.max(-C.JET_UP * hz, b.vy - C.JET_ACC * hz * dt);
+      if (dir && b.vx * dir < C.JET_SIDE_MAX * mod(b, 'speed')) b.vx += dir * C.JET_SIDE_ACC * mod(b, 'speed') * dt;
     } else {
       b.jetIdle = (b.jetIdle || 0) + dt;
       if (g) b.jetFuel = Math.min(1, b.jetFuel + dt / C.JET_REFUEL);
@@ -1431,7 +1435,7 @@
     }
 
     if (attached) {
-      const maxLen = C.ROPE_MAX - ropeFixedLength(b);
+      const maxLen = ropeMax(b) - ropeFixedLength(b);
       if (input.up) r.len = Math.max(6, r.len - C.CLIMB_SPEED * dt);
       if (input.down) r.len = Math.min(Math.max(6, maxLen), r.len + C.CLIMB_SPEED * dt);
     }
@@ -1530,7 +1534,7 @@
     return { s: r.state, hx: q(r.hx), hy: q(r.hy), a };
   }
 
-  const Phys = { newBody, onGround, moveBody, digPoint, digMove, resetRope, fireRope, stepBody, ropeToNet };
+  const Phys = { newBody, onGround, moveBody, digPoint, digMove, resetRope, fireRope, stepBody, ropeToNet, ropeMax, mod };
 
   // per weapon index: true if the match settings switch it off
   function weaponsOff(cfg) {
@@ -1538,7 +1542,61 @@
     return WEAPONS.map((w) => keys.includes(w.key));
   }
 
-  const Shared = { C, WEAPONS, STYLES, SETTINGS, cleanSettings, weaponsOff, TUNABLES, applyTuning, cleanTune, Terrain, Phys, hash2, fbm, valueNoise, mulberry32 };
+  // ---------- character builds: a pool of points spent on stats and on the weapons you carry ----------
+  // Every stat scales linearly with its points: the default (10) gives the normal value, 0 gives none
+  // (no rope, no jetpack, can't walk or dig...), 30 gives three times as much. Weapons cost points too;
+  // the default build is the normal game: every stat at 10 and every weapon. The pool is the cost of that
+  // default with the weapons the match allows, so dropping weapons frees points for stats and vice versa.
+  const BUILD_STATS = [
+    { key: 'speed', name: 'Move speed', desc: 'walking, air steering and the sideways push of the jetpack' },
+    { key: 'jet', name: 'Jetpack fuel', desc: 'seconds of thrust (0 = no jetpack)' },
+    { key: 'rope', name: 'Rope length', desc: '0 = no ninja rope' },
+    { key: 'dig', name: 'Digging speed', desc: '0 = no digging' },
+    { key: 'hp', name: 'Health capacity', desc: 'max health (normally 100)' },
+    { key: 'start', name: 'Starting health', desc: 'health you spawn with, as a share of capacity (can go over it)' },
+    { key: 'regen', name: 'Health regen', desc: '2 HP/s at 10 points, starting 4 s after you were last hurt' },
+  ];
+  const STAT_DEF = 10;
+  const WEAPON_COST = { bazooka: 3, grenade: 3, shotgun: 3, cluster: 3, missile: 4, laser: 4, mg: 3, flame: 3, sniper: 4, rockets: 3, molotov: 2, mine: 2, sticky: 2, rail: 4, airstrike: 4, drill: 3, boomerang: 2, vortex: 3, tesla: 3, teleport: 3, dynamite: 2, mudball: 1, ricochet: 2, hopper: 2, caltrops: 1, bubble: 3, napalm: 3, deflector: 3 };
+  const weaponCost = (i) => WEAPON_COST[WEAPONS[i].key] || 2;
+  const buildPool = (matchOff) => BUILD_STATS.length * STAT_DEF + WEAPONS.reduce((s, w, i) => s + (matchOff && matchOff[i] ? 0 : weaponCost(i)), 0);
+  const defaultBuild = () => Object.assign(Object.fromEntries(BUILD_STATS.map((s) => [s.key, STAT_DEF])), { woff: '' });
+  // points spent: the stats plus the weapons carried that the match allows
+  function buildCost(b, matchOff) {
+    let n = 0;
+    for (const s of BUILD_STATS) n += b[s.key];
+    const no = String(b.woff || '').split(',');
+    WEAPONS.forEach((w, i) => { if (!no.includes(w.key) && !(matchOff && matchOff[i])) n += weaponCost(i); });
+    return n;
+  }
+  // A clean build: whole points 0..pool per stat, known weapon keys only, at least one weapon carried, and
+  // within the pool (if it isn't, e.g. after the match settings changed, the stats are scaled down to fit)
+  function cleanBuild(src, matchOff) {
+    const b = defaultBuild(), pool = buildPool(matchOff);
+    if (src && typeof src === 'object') {
+      for (const s of BUILD_STATS) { const v = Math.round(Number(src[s.key])); if (isFinite(v)) b[s.key] = Math.max(0, Math.min(pool, v)); }
+      const keys = String(src.woff || '').split(',').filter((k) => WEAPONS.some((w) => w.key === k));
+      if (keys.length < WEAPONS.length) b.woff = [...new Set(keys)].join(',');
+    }
+    const over = buildCost(b, matchOff) - pool;
+    if (over > 0) {
+      const stats = BUILD_STATS.reduce((s, st) => s + b[st.key], 0), room = Math.max(0, stats - over);
+      let left = room;
+      for (const st of BUILD_STATS) { const v = Math.floor((b[st.key] * room) / Math.max(1, stats)); b[st.key] = v; left -= v; }
+      for (const st of BUILD_STATS) if (left > 0 && b[st.key] > 0) { b[st.key]++; left--; }
+    }
+    return b;
+  }
+  // per weapon index: true = not carried
+  const buildOff = (b) => { const no = String((b && b.woff) || '').split(','); return WEAPONS.map((w) => no.includes(w.key)); };
+  // what the build does: multipliers for movement (Phys reads body.mods), health numbers for the server
+  function buildMods(b) {
+    const m = (k) => b[k] / STAT_DEF;
+    return { speed: m('speed'), jet: m('jet'), rope: m('rope'), dig: m('dig'), maxHp: Math.max(1, Math.round(C.MAX_HP * m('hp'))), start: m('start'), regen: 0.2 * b.regen };
+  }
+
+  const Shared = { C, WEAPONS, STYLES, SETTINGS, cleanSettings, weaponsOff, TUNABLES, applyTuning, cleanTune, Terrain, Phys, hash2, fbm, valueNoise, mulberry32,
+    BUILD_STATS, STAT_DEF, weaponCost, buildPool, defaultBuild, buildCost, cleanBuild, buildOff, buildMods };
   if (typeof module !== 'undefined' && module.exports) module.exports = Shared;
   else root.Shared = Shared;
 })(this);

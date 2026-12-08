@@ -7,6 +7,24 @@ let seed, terrain, carves, style = -1, mapStart = Date.now();
 let cfg = S.cleanSettings({});
 let mode = cfg.mode;
 let wOff = S.weaponsOff(cfg); // per weapon index: switched off in the settings
+// can p use weapon wi? (allowed in the match, and carried in p's character build)
+const canUse = (p, wi) => !wOff[wi] && !(p && p.wNo && p.wNo[wi]);
+// Character build (see Shared.cleanBuild): kept as asked, in force from the next spawn. Bots get the
+// balanced default with a few points moved between stats, so they differ a little.
+function setBuild(p, src) {
+  p.buildSrc = src && typeof src === 'object' ? src : null;
+  if (!p.buildSrc && p.bot) {
+    const b = S.defaultBuild(), st = S.BUILD_STATS;
+    for (let k = 0; k < 3; k++) { const a = st[(Math.random() * st.length) | 0].key, z = st[(Math.random() * st.length) | 0].key, n = Math.min(b[a], 1 + ((Math.random() * 3) | 0)); b[a] -= n; b[z] += n; }
+    p.buildSrc = b;
+  }
+}
+function applyBuild(p) {
+  p.build = S.cleanBuild(p.buildSrc, wOff);
+  p.mods = S.buildMods(p.build);
+  p.wNo = S.buildOff(p.build);
+  p.maxHp = p.mods.maxHp;
+}
 S.applyTuning(cfg.tune);
 const GEM_GRAB = 50;   // pickup distance from a player's centre
 const BIG_GRAB = 72; // big crystals are easier to grab
@@ -49,7 +67,10 @@ function applySettings(msg) {
   S.applyTuning(cfg.tune);
   if (event && event.k === 'lowgrav') C.GRAVITY = C.BASE_GRAVITY * 0.45;
   if (event && String(cfg.evoff || '').split(',').includes(event.k)) endEvent(); // switched off while running
-  for (const p of players.values()) if (wOff[p.weapon]) { p.laserOn = false; p.flameOn = false; p.defOn = false; }
+  for (const p of players.values()) {
+    if (p.joined) { const hp = p.maxHp; applyBuild(p); p.maxHp = hp; p.wNo = S.buildOff(p.build); } // the pool may have changed (health waits for the respawn)
+    if (!canUse(p, p.weapon)) { p.laserOn = false; p.flameOn = false; p.defOn = false; }
+  }
   if (timeChanged) {
     roundEndAt = cfg.time ? roundStart + cfg.time * 60000 : 0;
     if (roundEndAt && roundEndAt < now() + 10000) roundEndAt = now() + 10000; // don't end a round instantly

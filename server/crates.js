@@ -22,7 +22,7 @@ function updateCrates(dt) {
     for (const p of players.values()) {
       if (p.alive && Math.hypot(p.x - c.x, p.y - c.y) < 16) {
         c.dead = true;
-        p.hp = Math.min(C.MAX_HP, p.hp + 40);
+        p.hp = Math.max(p.hp, Math.min(p.maxHp || C.MAX_HP, p.hp + 40)); // (never takes away health over the max)
         broadcast({ t: 'fx', k: 'pickup', x: c.x, y: c.y, id: p.id });
         break;
       }

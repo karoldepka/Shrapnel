@@ -71,6 +71,20 @@ Around the map:
 
 Health crates parachute in now and then (+40 HP). Optional armor pickups (+50 armor, absorbs 60% of damage) and health regeneration are match settings. Falling in the water (or lava) kills you. If someone hit you shortly before, the kill counts for them. You respawn after 1 s, never in the top third of the map (unless there is no floor lower down), as far as possible from every other living player (in Capture the flag, from the enemy team, on your own side), and away from mines and fire.
 
+## Character
+
+On the join screen (under "Character") and in the Esc menu you build your character from a pool of points. Each stat scales with its points: 10 is the normal value, 0 takes it away, 30 is three times as much. There is no upper limit other than the points you have.
+
+- **Move speed**: walking, steering in the air and the jetpack's sideways push (0 = can't walk).
+- **Jetpack fuel**: seconds of thrust (0 = no jetpack).
+- **Rope length** (0 = no ninja rope).
+- **Digging speed** (0 = can't dig).
+- **Health capacity**: max health, normally 100.
+- **Starting health**: the health you spawn with, as a share of the capacity. Above 10 you start over the max (shown as a purple strip on the health bar). Regen and crates don't top that up.
+- **Health regen**: 0.2 HP/s per point, starting 4 s after you were last hurt (on top of the match's regen setting).
+
+Weapons cost points too (1 to 4 each, shown next to them): you only carry the ones you tick. The pool is what the default costs: every stat at 10 and every weapon the match allows. So the default is the normal, balanced game, and dropping weapons frees points for stats (e.g. no rail gun and no rope for a huge jetpack). Weapons switched off in the match cost nothing. Your build is saved in the browser; a change made in game takes effect when you next respawn. If the match settings change and your build no longer fits, the server scales your stats down to fit. Bots use the balanced build with a few points moved around.
+
 ## Modes and maps
 
 - **Deathmatch**: score by kills.
@@ -124,4 +138,4 @@ docker run -d --name shrapnel --restart unless-stopped -p 3000:3000 shrapnel
 - `public/shared.js`: constants, weapon stats, physics and the terrain. The terrain is a density field on a 4 px grid, and its surface is the marching-squares contour, so collisions run against smooth line segments. Generation and carving are deterministic. The server and the browser both use it, so every client builds the same terrain from the seed and the list of craters.
 - `server.js` + `server/`: HTTP static server plus a WebSocket server (`ws`). It runs projectiles, explosions, damage, crates, respawns and score at 60 Hz, and sends snapshots at 30 Hz. The code is split by part of the game: `setup` (modules, static files), `world` (map, settings, round, game clock, messaging), `names`, `ctf`, `pickups`, `barrels`, `events`, `sentries`, `rollers`, `gems`, `spawn`, `damage`, `weapons`, `gadgets`, `shields`, `laser`, `fire`, `projectiles`, `crates`, `network` (snapshots, bots, WebSocket messages) and `loop` (the tick, and starting the server). `server.js` runs them in that order as plain scripts sharing one scope (with `vm.runInThisContext`), so a top-level name in one file is visible in the others; there are no imports between them.
 - `server/bots.js`: the bot AI (a normal module; the server hands it an api object).
-- `public/js/`: the client, loaded by `index.html` as plain scripts that share one scope, in order: `themes`, `info` (help texts), `state`, `settings` (match & map settings forms, import/export), `join` (join screen), `audio`, `terrain-render`, `player` (your own physics, rope, firing), `net`, `fx`, `update`, `keys` (key bindings and the menu), `display` (fullscreen, mouse capture), `input`, `draw-world`, `draw-players`, `draw-things`, `render`, `hud` and `main` (the loop). Code that runs while a file loads may only use files loaded before it; functions can call anything. The client draws the terrain as cached vector shapes in 256 px chunks and rebuilds only the chunks a crater touches. Each client simulates its own player locally (walking, rope swinging, rope bending around corners) so movement feels responsive, and sends its state 30 times a second. Other players and projectiles are smoothed between snapshots.
+- `public/js/`: the client, loaded by `index.html` as plain scripts that share one scope, in order: `themes`, `info` (help texts), `state`, `settings` (match & map settings forms, import/export), `build` (character build editor), `join` (join screen), `audio`, `terrain-render`, `player` (your own physics, rope, firing), `net`, `fx`, `update`, `keys` (key bindings and the menu), `display` (fullscreen, mouse capture), `input`, `draw-world`, `draw-players`, `draw-things`, `render`, `hud` and `main` (the loop). Code that runs while a file loads may only use files loaded before it; functions can call anything. The client draws the terrain as cached vector shapes in 256 px chunks and rebuilds only the chunks a crater touches. Each client simulates its own player locally (walking, rope swinging, rope bending around corners) so movement feels responsive, and sends its state 30 times a second. Other players and projectiles are smoothed between snapshots.

@@ -16,7 +16,7 @@ function spawnProjectile(o) {
 function handleFire(p, msg) {
   if (!p.alive) return;
   const w = WEAPONS[msg.w | 0];
-  if (!w || wOff[msg.w | 0]) return;
+  if (!w || !canUse(p, msg.w | 0)) return;
   const t = now();
   const last = p.lastFire[msg.w | 0] || 0;
   if (t - last < w.cooldown * 1000 * 0.85 * (event && event.k === 'frenzy' ? 0.5 : 1)) return;

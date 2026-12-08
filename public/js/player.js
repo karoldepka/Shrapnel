@@ -6,6 +6,7 @@ function resetRope() { Phys.resetRope(me); }
 function toggleRope() {
   if (!me.alive || paused) return;
   if (me.rope.state !== 0) { resetRope(); return; }
+  if (Phys.ropeMax(me) < 8) return; // a build without a rope
   Phys.fireRope(me, me.aim);
   sfx.rope(me.x, me.y);
 }
@@ -31,7 +32,7 @@ function updateMe(dt) {
   if (me.digging) {
     // bite out a hole in front (locally right away, then tell the server) and push into it
     me.digT = (me.digT || 0) + dt;
-    if (me.digT >= 0.07) {
+    if (me.digT >= 0.07 / Math.max(0.05, Phys.mod(me, 'dig'))) { // (the build's digging speed)
       me.digT = 0;
       const { x, y } = Phys.digPoint(me, me.aim);
       if (terrain.circleHit(x, y, DIG_R)) {
@@ -54,6 +55,7 @@ function updateMe(dt) {
 }
 
 function setDig(on) {
+  if (on && Phys.mod(me, 'dig') <= 0) on = false; // a build that can't dig
   if (on === !!me.digging) return;
   me.digging = on;
   net({ t: 'dig', on: on ? 1 : 0 });

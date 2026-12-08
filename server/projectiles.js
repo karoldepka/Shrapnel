@@ -5,8 +5,10 @@ const DIG_RADIUS = 10;
 function updateDigging(dt) {
   for (const p of players.values()) {
     if (!p.bot || !p.alive || !p.digOn) continue; // humans dig client-side and send 'dg'
+    const dm = p.mods ? p.mods.dig : 1; // the build's digging speed (0 = can't dig)
+    if (dm <= 0) continue;
     p.digT = (p.digT || 0) + dt;
-    if (p.digT < 0.07) continue;
+    if (p.digT < 0.07 / dm) continue;
     p.digT = 0;
     const { x, y } = Phys.digPoint(p, p.aim);
     if (terrain.circleHit(x, y, DIG_RADIUS)) carveOnly(x, y, DIG_RADIUS, 3);
@@ -65,7 +67,8 @@ function updateRegen(dt) {
   if (!cfg.regen) return;
   const t = now();
   for (const p of players.values()) {
-    if (p.alive && p.hp < C.MAX_HP && t - (p.lastHurtAt || 0) > 4000) p.hp = Math.min(C.MAX_HP, p.hp + cfg.regen * dt);
+    const mx = p.maxHp || C.MAX_HP, rg = cfg.regen + (p.mods ? p.mods.regen : 0);
+    if (p.alive && rg > 0 && p.hp < mx && t - (p.lastHurtAt || 0) > 4000) p.hp = Math.min(mx, p.hp + rg * dt);
   }
 }
 

@@ -8,7 +8,7 @@ function snapshot() {
   for (const p of players.values()) {
     if (!p.joined) continue;
     ps.push({
-      id: p.id, n: p.name, c: p.color, al: p.alive ? 1 : 0, hp: Math.max(0, Math.round(p.hp)),
+      id: p.id, n: p.name, c: p.color, al: p.alive ? 1 : 0, hp: Math.max(0, Math.round(p.hp)), mh: p.maxHp || C.MAX_HP,
       x: r1(p.x), y: r1(p.y), vx: r1(p.vx), vy: r1(p.vy), a: r1(p.aim * 100) / 100, w: p.weapon,
       ch: Math.round(p.charge * 100) / 100, f: p.facing, r: p.alive ? p.rope : null, k: p.kills, d: p.deaths, b: p.bot ? 1 : 0, gm: p.gems, lz: p.alive ? p.beam : null, ht: heatInfo(p), fl: p.alive && p.flameOn ? 1 : 0, jt: p.alive && p.jet ? 1 : 0, fu: Math.round((p.fuel ?? 1) * 100) / 100, bn: p.alive && p.burnT > 0 ? 1 : 0, le: Math.round((p.laserEnergy ?? 1) * 100) / 100,
       tm: p.team, am: Math.round(p.armor || 0), st: p.streak || 0, cp: p.caps || 0, pw: p.alive && p.pw ? p.pw : 0, pt: p.pw ? Math.max(0, Math.round((p.pwUntil - now()) / 100) / 10) : 0,
@@ -69,7 +69,7 @@ const bots = createBots({
   powers: () => powers,
   projectiles: () => projectiles,
   now,
-  weaponOff: (wi) => !!wOff[wi],
+  weaponOff: (wi, p) => !canUse(p, wi),
   event: () => (event ? event.k : null),
   wind: () => wind,
   flags: () => flags,
@@ -114,6 +114,7 @@ wss.on('connection', (ws) => {
         if (firstHuman && emptySince) firstHuman = false; // back within the grace period: the game goes on as it was
         emptySince = 0;
         p.tok = typeof msg.tok === 'string' ? msg.tok.slice(0, 40) : '';
+        setBuild(p, msg.build);
         const back = p.tok && recentPlayers.get(p.tok);
         if (back && back.until > now()) { p.kills = back.kills; p.deaths = back.deaths; p.gems = back.gems; p.caps = back.caps; }
         if (p.tok) recentPlayers.delete(p.tok);
@@ -152,6 +153,11 @@ wss.on('connection', (ws) => {
         break;
       }
       case 'pause': if (p.joined) setPause(!pausedAt, p.name); break;
+      case 'build': // a new character build: in force from the next respawn
+        if (!p.joined) break;
+        setBuild(p, msg.build);
+        send(p, { t: 'info', m: 'Your new character takes effect when you respawn' });
+        break;
       case 'round': { // anyone can restart the match on this map, or skip to the next map
         if (!p.joined) break;
         const same = msg.k === 'restart';
@@ -181,15 +187,15 @@ wss.on('connection', (ws) => {
       }
       case 'flame':
         if (msg.on && p.alive) p.weapon = FLAME; // the state update saying so may not have arrived yet
-        p.flameOn = !!msg.on && p.alive && (p.fuel ?? 1) > 0.05 && !wOff[FLAME];
+        p.flameOn = !!msg.on && p.alive && (p.fuel ?? 1) > 0.05 && canUse(p, FLAME);
         break;
       case 'shield':
         if (!msg.on) p.defOn = false;
-        else if (p.alive && (p.defEnergy ?? 1) > 0.1 && !wOff[DEFLECT]) { p.weapon = DEFLECT; p.defOn = true; }
+        else if (p.alive && (p.defEnergy ?? 1) > 0.1 && canUse(p, DEFLECT)) { p.weapon = DEFLECT; p.defOn = true; }
         break;
       case 'laser':
         if (!msg.on) p.laserOn = false;
-        else if (p.alive && p.laserEnergy > 0.1 && !wOff[LASER]) p.laserOn = true;
+        else if (p.alive && p.laserEnergy > 0.1 && canUse(p, LASER)) p.laserOn = true;
         break;
       case 'bots': {
         if (!p.joined) return;

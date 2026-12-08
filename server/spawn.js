@@ -48,13 +48,15 @@ function findSpawn(range, base, who) {
 function spawnPlayer(p) {
   const s = findSpawn(mode === 'ctf' && p.team >= 0 ? (p.team === 0 ? [150, C.MAP_W * 0.3] : [C.MAP_W * 0.7, C.MAP_W - 150]) : null, false, p);
   p.x = s.x; p.y = s.y; p.vx = 0; p.vy = 0;
-  p.hp = C.MAX_HP;
+  if (p.bot && !p.buildSrc) setBuild(p, null);
+  applyBuild(p); // the character build: max and starting health, movement, weapons carried
+  p.hp = Math.max(1, Math.round(p.maxHp * p.mods.start));
   p.alive = true;
   p.rope = null;
   p.lastHitBy = 0;
   p.spawnedAt = now();
   p.streak = 0;
   p.bubbleUntil = 0; p.defOn = false; p.defEnergy = 1;
-  if (p.bot) { p.body = Phys.newBody(s.x, s.y); p.ai.pending = null; p.charge = 0; }
+  if (p.bot) { p.body = Phys.newBody(s.x, s.y); p.body.mods = p.mods; p.ai.pending = null; p.charge = 0; }
   send(p, { t: 'spawn', x: s.x, y: s.y });
 }

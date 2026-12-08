@@ -53,6 +53,21 @@
     .cfg { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 0 10px; }
     .cfg label { margin: 10px 0 4px; font-size: 10px; letter-spacing: 1px; }
     .cfg select { padding: 6px 7px; font-size: 13px; }
+    .build { margin-top: 6px; }
+    .bhead { display: flex; gap: 8px; align-items: center; margin-bottom: 6px; }
+    .bleft { flex: 1; font-weight: 700; color: #ffd59a; font-size: 13px; }
+    .bleft.bover { color: #ff6b5a; }
+    .brow { display: grid; grid-template-columns: 1fr 22px 46px 22px 96px; grid-template-rows: auto 3px; gap: 2px 4px; align-items: center; font-size: 13px; margin: 3px 0; }
+    .bname { color: #d8d2ea; }
+    .bhead button { width: auto; margin: 0; padding: 5px 10px; font-size: 12px; letter-spacing: 0; background: #2a2645; color: #ddd4ee; }
+    .bstep { margin: 0; padding: 0; width: 22px; height: 22px; font-size: 15px; letter-spacing: 0; line-height: 1; background: #2a2645; color: #ddd4ee; border-radius: 5px; }
+    input.bpts { width: 46px; padding: 3px 4px; font-size: 13px; text-align: center; }
+    .beff { color: #a99fc0; font-size: 11px; white-space: nowrap; }
+    .bbar { grid-column: 1 / -1; height: 3px; background: rgba(255,255,255,0.06); border-radius: 2px; }
+    .bbar div { height: 100%; background: #ffb347; border-radius: 2px; }
+    .bbar div.huge { background: #ff6bd5; }
+    .bsub { margin: 10px 0 4px; font-size: 12px; color: #a99fc0; }
+    .wchk.woff { opacity: 0.4; }
     .cfgfind { grid-column: 1 / -1; display: flex; gap: 10px; align-items: center; }
     .cfgfind { position: sticky; top: 0; z-index: 2; background: #17152b; padding: 6px 0; }
     .cfgfind input { flex: 1; padding: 7px 10px; font-size: 14px; }
@@ -60,7 +75,7 @@
     .cfghead { grid-column: 1 / -1; margin: 14px 0 0; padding-bottom: 3px; border-bottom: 1px solid #3c3658; font-size: 11px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: #ffb347; }
     .cfg .wlist { grid-column: 1 / -1; }
     .wchecks { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 2px 10px; }
-    .cfg .wchk { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; letter-spacing: 0; text-transform: none; color: #ddd4ee; cursor: pointer; }
+    .cfg .wchk, .build .wchk { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 12px; letter-spacing: 0; text-transform: none; color: #ddd4ee; cursor: pointer; }
     .wchk input { margin: 0; accent-color: #ffb347; }
     .tunetop { display: flex; gap: 10px; align-items: center; margin: 8px 0 4px; }
     .tunetop input { flex: 1; padding: 6px 8px; font-size: 13px; }
@@ -102,6 +117,10 @@
       <details id="jdet"><summary>Match &amp; map settings</summary>
         <div id="j_cfg" class="cfg"></div>
         <div class="btns"><button id="j_export" type="button">Export settings</button><button id="j_import" type="button">Import settings</button></div>
+      </details>
+      <details id="jbuild"><summary>Character</summary>
+        <p class="hint">Spend the points on what you like: more speed, a longer rope, more health... Weapons cost points too, so dropping some frees points for the rest. 0 points in a stat takes it away (e.g. no rope, for a big jetpack). The default is balanced: the normal game.</p>
+        <div id="j_build" class="build"></div>
       </details>
       <p class="hint">Match, map and bot settings apply if you are the first player on the server. Change them in game with Esc.</p>
       <div class="dispopts"><label class="chk"><input id="j_fs" type="checkbox"> Fullscreen</label><label class="chk"><input id="j_capture" type="checkbox"> Capture the mouse</label></div>
@@ -152,6 +171,9 @@
         <div class="btns"><button id="m_apply" class="go">Apply settings</button><button id="m_export" type="button">Export</button><button id="m_import" type="button">Import</button></div>
         <div class="btns"><button id="m_restart" type="button">Restart match</button><button id="m_next" type="button">Next map</button></div>
       </div>
+      <h3>Character</h3>
+      <div id="m_build" class="build"></div>
+      <div class="btns"><button id="m_buildapply" class="go" type="button">Use this character (from the next respawn)</button></div>
       <h3>Display</h3>
       <div class="dispopts"><button id="m_fs" type="button" class="small">Fullscreen</button><label class="chk"><input id="m_capture" type="checkbox"> Capture the mouse (Esc frees it)</label></div>
       <h3>Keys</h3>
@@ -168,6 +190,7 @@
   <script src="js/info.js"></script>
   <script src="js/state.js"></script>
   <script src="js/settings.js"></script>
+  <script src="js/build.js"></script>
   <script src="js/join.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/terrain-render.js"></script>

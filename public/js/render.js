@@ -44,7 +44,7 @@ function render() {
     if (r.pw === 'gh') ctx.globalAlpha = 0.1 + 0.05 * Math.sin(time * 6);
     drawNinja(r.x, r.y, r.color, r.aim, r.facing, r.weapon, r.charge, r.walkPhase, r.tvx);
     ctx.globalAlpha = 1;
-    if (r.pw !== 'gh') drawTag(r.x, r.y, r.name, r.color, r.hp, r.armor, r.gems);
+    if (r.pw !== 'gh') drawTag(r.x, r.y, r.name, r.color, r.hp, r.armor, r.gems, r.maxHp);
     if (r.id === leaderId && r.pw !== 'gh') drawCrown(r.x, r.y);
   }
   if (me.alive) {
