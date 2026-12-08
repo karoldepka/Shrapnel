@@ -201,6 +201,20 @@ module.exports = function createBots(api) {
     for (let yy = y + R; yy < C.WATER_Y; yy += 3) if (T.solid(x, yy)) return false;
     return true;
   }
+  // Somewhere high to stand: the highest of a few random spots (the top of the land there, under any roof),
+  // within reach of a long walk. Bots drift up to hills, ledges and islands when there is nothing to do,
+  // where they see more and are closer to crystals falling from the sky.
+  function highGround(T, b) {
+    let best = null;
+    for (let i = 0; i < 6; i++) {
+      const x = clampX(b.x + rand(-900, 900));
+      let y = T.surfaceBelow(x, 4);
+      if (y === null) continue;
+      y -= R + 2;
+      if (!best || y < best.y) best = { x, y };
+    }
+    return best;
+  }
   function cliffAhead(T, b, dir) {
     const x = b.x + dir * (R + 6);
     for (let yy = b.y; yy < Math.min(C.WATER_Y, b.y + 220); yy += 2) if (T.solid(x, yy)) return false;
@@ -262,8 +276,11 @@ module.exports = function createBots(api) {
             if (g.dead || g.y > C.WATER_Y - 10 || (ai.badGems.get(g.id) || 0) > tnow) continue;
             // a buried crystal behind steel can't be dug out from here: skip it
             if (g.embedded && Math.hypot(g.x - b.x, g.y - b.y) < DIG_REACH && hardOnLine(T, b.x, b.y, g.x, g.y)) { ai.badGems.set(g.id, tnow + 6000); continue; }
-            // loose crystals (dropped by the dead, or lying around) are the juiciest: chase those first
-            const s = Math.hypot(g.x - b.x, (g.y - b.y) * 1.4) * (g.embedded ? 1 : g.spill ? 0.2 : 0.35) * (g.v >= 3 ? 0.6 : 1);
+            // loose crystals (dropped by the dead, or lying around) are the juiciest: chase those first.
+            // One floating down on a parachute is met on its way (it sinks slowly), and climbing up for
+            // a crystal counts for less than dropping down to one: bots like to go up
+            const gy = g.chute ? g.y + 55 * Math.min(3, Math.abs(g.x - b.x) / 170) : g.y, dy = gy - b.y;
+            const s = Math.hypot(g.x - b.x, dy * (dy < 0 ? 0.75 : 1.4)) * (g.embedded ? 1 : g.spill ? 0.2 : g.chute ? 0.22 : 0.35) * (g.v >= 3 ? 0.6 : 1);
             if (s < gs) { gs = s; ai.gem = g; }
           }
           if (ai.gem) {
@@ -326,7 +343,7 @@ module.exports = function createBots(api) {
       }
       if (!ai.goal && !best && !ai.gem) {
         if (!ai.wander || ai.wanderT <= 0 || Math.abs(ai.wander.x - b.x) < 40) {
-          ai.wander = { x: rand(300, C.MAP_W - 300), y: b.y };
+          ai.wander = highGround(T, b) || { x: rand(300, C.MAP_W - 300), y: b.y };
           ai.wanderT = rand(6, 12);
         }
         ai.goal = ai.wander;
@@ -436,7 +453,7 @@ module.exports = function createBots(api) {
 
     // ---- movement
     const r = b.rope;
-    if (ai.gem && !ai.gem.dead) ai.goal = { x: ai.gem.x, y: ai.gem.y }; // follow it live: crystals bounce and roll
+    if (ai.gem && !ai.gem.dead) ai.goal = ai.gem.chute ? { x: ai.gem.x + (ai.gem.vx || 0) * 0.4, y: ai.gem.y + 18 } : { x: ai.gem.x, y: ai.gem.y }; // follow it live: crystals bounce, roll and drift
     else if (ai.gem) { ai.gem = null; ai.thinkT = 0; }
     const goal = ai.goal;
     const gdx = goal ? goal.x - b.x : 0;
@@ -464,8 +481,11 @@ module.exports = function createBots(api) {
       api.fire(p, { w: TELEPORT, a: 0, p: 1, x: b.x, y: b.y, mx: b.x + gdx * s, my: b.y + gdy * s - 12 });
       ai.noProg = 0;
     }
+    // a crystal in the open air above: fly or swing up to it (digging at thin air does nothing)
+    const airGoal = !!(ai.gem && ai.gem.chute) || (goal && gdy < -50 && !T.raycast(b.x, b.y, goal.x, goal.y, R + 2, 0));
     if ((vertical || ai.noProg > 2) && r.state === 0 && !ai.digT && !ai.pending && !p.digOn && !(hopReach && (ai.jumps || 0) < 2)) {
       if (gdy < -60 && b.grounded && tryRope(T, p, b, gdx >= 0 ? 1 : -1, false)) ai.noProg = 0;
+      else if (airGoal && (b.jetFuel ?? 1) > 0.2) ai.noProg = 0; // the jetpack below takes it up
       else if ((b.grounded || ai.noProg > 2) && !hardOnLine(T, b.x, b.y, goal.x, goal.y, 45)) { ai.digT = 1.3; ai.digToGoal = true; ai.noProg = 0; }
       else if (tryRope(T, p, b, gdx >= 0 ? 1 : -1, false)) ai.noProg = 0; // steel in the way: go over it
       else { ai.noProg = 0; ai.wander = null; ai.goal = null; ai.thinkT = 0; } // unreachable from here: rethink
@@ -531,7 +551,7 @@ module.exports = function createBots(api) {
     // jetpack: fly up to goals above (with hysteresis so the tank isn't sipped dry), and burn to save a fall into the water
     let jet = false;
     const fuel = b.jetFuel ?? 1;
-    if (goal && !p.digOn && b.rope.state === 0 && gdy < -50 && Math.abs(gdx) < 250 && (ai.jetting ? fuel > 0.05 : fuel > 0.5)) jet = true;
+    if (goal && !p.digOn && b.rope.state === 0 && gdy < (airGoal ? -15 : -50) && Math.abs(gdx) < (airGoal ? 420 : 250) && (ai.jetting ? fuel > 0.05 : fuel > (airGoal ? 0.35 : 0.5))) jet = true;
     if (!jet && b.vy > 80 && b.rope.state !== 2 && fuel > 0.05 && deadlyBelow(T, b.x, b.y + 20)) jet = true;
     ai.jetting = jet;
     p.jet = jet;
