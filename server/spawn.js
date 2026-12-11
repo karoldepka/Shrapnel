@@ -1,30 +1,35 @@
 // Shrapnel server – Spawning players far from everyone else.
 'use strict';
 
+// Every floor in column x where a player can stand (air over ground, room above, not on a moving
+// platform), top to bottom.
+function floorsAt(x) {
+  const R = C.PLAYER_R, spots = [];
+  let prevSolid = true;
+  for (let y = 40; y < Math.min(C.WATER_Y, C.MAP_H) - 40; y++) {
+    const s = terrain.solid(x, y + R + 1);
+    if (s && !prevSolid && !terrain.circleHit(x, y, R) && !terrain.circleHit(x, y - 12, R) && terrain.moverAt(x, y + R + 1, 4) < 0) {
+      spots.push(y);
+      y += 20;
+      prevSolid = true;
+      continue;
+    }
+    prevSolid = s;
+  }
+  return spots;
+}
+
 // range: [xmin, xmax] to spawn in (teams spawn on their own side); base: a flag spot (no enemy check)
 // Respawns go as far as possible from everyone alive (teammates in CTF don't count), and away from
 // armed mines and fire. `base`: a CTF flag spot instead (lowest open floor).
 function findSpawn(range, base, who) {
-  const R = C.PLAYER_R;
   let best = null, bestScore = -1e9;
   const others = [];
   if (!base) for (const p of players.values()) if (p.alive && p !== who && !(S.isTeamMode(mode) && who && p.team === who.team)) others.push(p);
   const hazards = base ? [] : projectiles.filter((q) => q.type === 'mine' || q.type === 'spike' || q.type === 'dynamite').concat(fires);
   for (let attempt = 0; attempt < 50; attempt++) {
     const x = range ? rand(range[0], range[1]) : rand(260, C.MAP_W - 260);
-    const spots = [];
-    // floors only: where the column turns from air into ground (cheap tests first)
-    let prevSolid = true;
-    for (let y = 40; y < Math.min(C.WATER_Y, C.MAP_H) - 40; y++) {
-      const s = terrain.solid(x, y + R + 1);
-      if (s && !prevSolid && !terrain.circleHit(x, y, R) && !terrain.circleHit(x, y - 12, R) && terrain.moverAt(x, y + R + 1, 4) < 0) {
-        spots.push(y);
-        y += 20;
-        prevSolid = true;
-        continue;
-      }
-      prevSolid = s;
-    }
+    const spots = floorsAt(x); // floors only: where the column turns from air into ground
     if (!spots.length) continue;
     if (base) { // bases prefer the lowest open floor (not the roof)
       const y = spots[spots.length - 1], score = y + Math.random() * 50;

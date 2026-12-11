@@ -9,12 +9,28 @@ function placeHill() {
   if (mode !== 'koth') { hill = null; return; }
   let s = null;
   for (let i = 0; i < 6 && !s; i++) {
-    const c = findSpawn([C.MAP_W * 0.15, C.MAP_W * 0.85], true);
+    const c = hillSpot();
     if (!hill || Math.abs(c.x - hill.x) > C.MAP_W * 0.2) s = c; // a new hill is somewhere else
   }
-  s = s || findSpawn([C.MAP_W * 0.15, C.MAP_W * 0.85], true);
+  s = s || hillSpot();
   hill = { x: s.x, y: s.y - 10, r: HILL_R, holder: 0, contested: false, movedAt: now() };
   broadcast({ t: 'fx', k: 'hill', x: Math.round(hill.x), y: Math.round(hill.y) });
+}
+// Somewhere to stand at a random height: anywhere from the lowest floor up to hilltops, ledges,
+// islands and the roof, each height about as likely (not just the low ground).
+function hillSpot() {
+  const spots = [];
+  for (let i = 0; i < 40; i++) {
+    const x = rand(C.MAP_W * 0.15, C.MAP_W * 0.85);
+    for (const y of floorsAt(x)) spots.push({ x, y });
+  }
+  if (!spots.length) return findSpawn([C.MAP_W * 0.15, C.MAP_W * 0.85], true);
+  let top = Infinity, bottom = -Infinity;
+  for (const p of spots) { top = Math.min(top, p.y); bottom = Math.max(bottom, p.y); }
+  const want = rand(top, bottom);
+  let best = spots[0];
+  for (const p of spots) if (Math.abs(p.y - want) + Math.random() * 30 < Math.abs(best.y - want)) best = p;
+  return best;
 }
 const inZone = (p, z) => p.alive && Math.hypot(p.x - z.x, p.y - z.y) < z.r;
 function updateHill(dt) {
