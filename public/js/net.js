@@ -127,7 +127,7 @@ function handle(m) {
       slowMo = 2.2;
       winBanner = { name: m.name, me: m.id === myId, none: !m.id && !(m.team >= 0), team: m.team ?? -1, t: 6, mode: m.mode || gameMode, reason: m.reason };
       roundEndAt = 0;
-      if (winBanner.me || (winBanner.team >= 0 && winBanner.team === me.team)) sfx.fanfare(); else sfx.pickup(me.x, me.y);
+      if (winBanner.me || (winBanner.team >= 0 && winBanner.team === me.team)) sfx.victory(); else sfx.pickup(me.x, me.y);
       break;
     case 'settings':
       applyMatchInfo(m);

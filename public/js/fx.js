@@ -28,7 +28,7 @@ function fx(m) {
       break;
     }
     case 'tesla': {
-      sfx.zap(m.pts[0][0], m.pts[0][1], m.pts.length > 2);
+      sfx.tesla(m.pts[0][0], m.pts[0][1], m.pts.length > 2);
       const pts = [];
       for (let i = 0; i + 1 < m.pts.length; i++) { // jagged bolt between each pair
         const [ax, ay] = m.pts[i], [bx, by] = m.pts[i + 1], n = 7;

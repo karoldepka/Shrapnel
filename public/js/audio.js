@@ -138,14 +138,17 @@ const sfx = {
     else if (k === 'tied') [[880, 0], [880 * 1.414, 0.12], [880, 0.24]].forEach(([f, d]) => bell(0.09, f, 0.35, d));
     else { brass(0.05, 392, 0.22, 0); brass(0.05, 311, 0.45, 0.22); }
   },
-  // you (or your team) won: a short fanfare, ta-ta-ta-taaa, ending on a big chord with a cymbal swell
-  fanfare() {
+  // you (or your team) won: a short fanfare, ta-ta-ta-taaa, a drum roll into a big chord with a cymbal
+  // swell, and bells sparkling up over it
+  victory() {
     const N = { G4: 392, C5: 523.3, E5: 659.3, G5: 784, C6: 1046.5 };
     [['G4', 0, 0.14], ['C5', 0.16, 0.14], ['E5', 0.32, 0.14], ['G5', 0.48, 0.32], ['E5', 0.82, 0.14], ['G5', 0.98, 0.9]].forEach(([n, d, l]) => brass(0.07, N[n], l, d));
     [N.C5, N.E5, N.C6].forEach((f) => brass(0.045, f, 0.9, 0.98));
     brass(0.06, 130.8, 1.3, 0.98); // low C under the last chord
+    for (let i = 0; i < 6; i++) thump(0.18 + i * 0.03, 150, 80, 0.07, 0.62 + i * 0.055); // snare roll
     thump(0.4, 90, 45, 0.4, 0.98);
     noise(0.12, 1.6, 'highpass', 6000, 4000, 0.7, 0.98); // cymbal
+    [N.C6, 1318.5, 1568, 2093].forEach((f, i) => bell(0.09, f, 0.9, 1.1 + i * 0.09, GLASS));
   },
   boom(x, y, big) {
     const v = volAt(x, y);
@@ -175,7 +178,7 @@ const sfx = {
   },
   launch(x, y) { const v = volAt(x, y); noise(v * 0.5, 0.6, 'bandpass', 500, 2600, 1.2); thump(v * 0.3, 90, 40, 0.2); },
   rail(x, y) { const v = volAt(x, y); noise(v * 0.6, 0.5, 'bandpass', 4000, 300, 2); thump(v * 0.6, 200, 40, 0.3); bell(v * 0.06, 880, 0.6, 0, METAL); },
-  zap(x, y, chain) { const v = volAt(x, y); for (let i = 0; i < (chain ? 4 : 2); i++) noise(v * 0.35, 0.05, 'highpass', 5000 - i * 600, 2000, 1, i * 0.035); noise(v * 0.2, 0.2, 'bandpass', 180, 120, 6); },
+  tesla(x, y, chain) { const v = volAt(x, y); for (let i = 0; i < (chain ? 4 : 2); i++) noise(v * 0.35, 0.05, 'highpass', 5000 - i * 600, 2000, 1, i * 0.035); noise(v * 0.2, 0.2, 'bandpass', 180, 120, 6); },
   tp(x, y) { const v = volAt(x, y); noise(v * 0.3, 0.35, 'bandpass', 400, 3600, 6); bell(v * 0.05, 1320, 0.3); },
   whistle(x, y) { const v = Math.max(0.25, volAt(x, y)); noise(v * 0.18, 0.9, 'bandpass', 2600, 700, 25); },
   siren(x, y) { const v = volAt(x, y); for (let i = 0; i < 3; i++) noise(v * 0.25, 0.45, 'bandpass', 600, 1100, 18, i * 0.5); },
