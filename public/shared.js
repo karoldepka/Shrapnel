@@ -116,6 +116,10 @@
     // Hussar charge: lower the lance and rush forward for `dur` s at `speed`; everyone the lance or your body
     // touches on the way takes `damage` (once each per charge) and is thrown aside
     { key: 'lance', name: 'Hussar Charge', short: 'Lance', charge: false, cooldown: 5, dur: 0.85, speed: 540, damage: 60, reach: 17, knock: 430 },
+    // Viking throwing axe: thrown end over end (hold to throw further). A direct hit does `damage`
+    // (`head` x above the shoulders) and knocks the axe away; it bites into soil and stone where it lands
+    // (steel makes it glance off) and stays there for `life` s
+    { key: 'axe', name: 'Throwing Axe', short: 'Axe', charge: true, minSpeed: 300, maxSpeed: 900, cooldown: 1.1, damage: 44, head: 1.5, knock: 220, life: 6 },
   ];
   // How each weapon's projectiles fly: grav = share of gravity, bounce = how bouncy off the terrain
   // (0..1), bounces = times a shot that blows up on contact bounces off the terrain first, life = seconds.
@@ -141,6 +145,7 @@
     hopper: { grav: 1, life: 12 },
     molotov: { grav: 1, bounces: 0, bounce: 0.3 },
     napalm: { grav: 1, bounces: 0, bounce: 0.3 },
+    axe: { grav: 1, bounce: 0.3 },
   };
   for (const w of WEAPONS) for (const [k, v] of Object.entries(FLIGHT[w.key] || {})) if (w[k] === undefined) w[k] = v;
 
@@ -166,7 +171,7 @@
     blobs: 'Fire blobs', fireLife: 'Fire lasts (s)', fireDps: 'Fire damage per s', arm: 'Arming time (s)', trigger: 'Trigger distance', max: 'Max at once',
     hole: 'Hole size', bombs: 'Bombs', drill: 'Drilling time (s)', pull: 'Pull strength', reach: 'Reach', chain: 'Chain jumps', chainRange: 'Chain range',
     bounces: 'Bounces off terrain', hops: 'Hops', finalRadius: 'Final blast radius', finalDamage: 'Final blast damage', count: 'Count', dur: 'Lasts (s)',
-    absorb: 'Absorbs', arc: 'Arc', cost: 'Energy per block', grav: 'Gravity share', bounce: 'Bounciness',
+    absorb: 'Absorbs', knock: 'Knockback', arc: 'Arc', cost: 'Energy per block', grav: 'Gravity share', bounce: 'Bounciness',
   };
   const tuneRange = (field, def) => /bounce$|BOUNCE$|KEEP$/i.test(field) && field !== 'bounces' ? [0, 2] : INT_FIELDS.includes(field) ? [0, Math.max(100, def * 20)] : [0, Math.max(def * 20, 50)];
   // [{ group, key: 'C.GRAVITY' | 'shotgun.pellets', field, label, def, min, max, int }]
@@ -263,7 +268,7 @@
   // weapon families, to switch a whole group on or off at once (settings and character builds)
   const WEAPON_GROUPS = [
     ['Explosives', ['bazooka', 'grenade', 'cluster', 'missile', 'rockets', 'mine', 'sticky', 'dynamite', 'hopper', 'vortex', 'drill', 'airstrike']],
-    ['Guns', ['shotgun', 'mg', 'sniper', 'rail', 'ricochet', 'boomerang', 'caltrops']],
+    ['Guns', ['shotgun', 'mg', 'sniper', 'rail', 'ricochet', 'boomerang', 'axe', 'caltrops']],
     ['Energy', ['laser', 'tesla']],
     ['Fire', ['flame', 'molotov', 'napalm']],
     ['Shields', ['bubble', 'deflector', 'scutum']],
@@ -1590,7 +1595,7 @@
     { key: 'regen', name: 'Health regen', desc: '2 HP/s at 10 points, starting 4 s after you were last hurt' },
   ];
   const STAT_DEF = 10;
-  const WEAPON_COST = { bazooka: 3, grenade: 3, shotgun: 3, cluster: 3, missile: 4, laser: 4, mg: 3, flame: 3, sniper: 4, rockets: 3, molotov: 2, mine: 2, sticky: 2, rail: 4, airstrike: 4, drill: 3, boomerang: 2, vortex: 3, tesla: 3, teleport: 3, dynamite: 2, mudball: 1, ricochet: 2, hopper: 2, caltrops: 1, bubble: 3, napalm: 3, deflector: 3, scutum: 3, berserk: 3, lance: 3 };
+  const WEAPON_COST = { bazooka: 3, grenade: 3, shotgun: 3, cluster: 3, missile: 4, laser: 4, mg: 3, flame: 3, sniper: 4, rockets: 3, molotov: 2, mine: 2, sticky: 2, rail: 4, airstrike: 4, drill: 3, boomerang: 2, vortex: 3, tesla: 3, teleport: 3, dynamite: 2, mudball: 1, ricochet: 2, hopper: 2, caltrops: 1, bubble: 3, napalm: 3, deflector: 3, scutum: 3, berserk: 3, lance: 3, axe: 2 };
   const weaponCost = (i) => WEAPON_COST[WEAPONS[i].key] || 2;
   const buildPool = (matchOff) => BUILD_STATS.length * STAT_DEF + WEAPONS.reduce((s, w, i) => s + (matchOff && matchOff[i] ? 0 : weaponCost(i)), 0);
   const defaultBuild = () => Object.assign(Object.fromEntries(BUILD_STATS.map((s) => [s.key, STAT_DEF])), { woff: '' });

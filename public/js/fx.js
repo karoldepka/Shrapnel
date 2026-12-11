@@ -130,6 +130,17 @@ function fx(m) {
       if (m.id === myId) particles.push({ type: 'text', x: m.x, y: m.y - 26, vx: 0, vy: -40, life: 1, max: 1, text: 'CHARGE!', color: '#ffd24a', grav: 0, big: true });
       break;
     }
+    case 'chop': { // a thrown axe bites into the ground
+      sfx.chop(m.x, m.y);
+      for (let i = 0; i < 6; i++) { const a = Math.random() * TAU, sp = rand(30, 110); particles.push({ type: 'debris', x: m.x, y: m.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60, life: rand(0.3, 0.6), max: 0.6, size: rand(1, 1.8), grav: 1, color: '#7a5a3a' }); }
+      break;
+    }
+    case 'axehit': {
+      sfx.axeHit(m.x, m.y);
+      for (let i = 0; i < 10; i++) { const a = (m.f > 0 ? 0 : Math.PI) + rand(-1, 1), sp = rand(60, 200); particles.push({ type: 'debris', x: m.x, y: m.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 60, life: rand(0.4, 0.8), max: 0.8, size: rand(1.2, 2), grav: 1, color: '#c0182f' }); }
+      particles.push({ type: 'text', x: m.x, y: m.y - 18, vx: 0, vy: -45, life: 1, max: 1, text: 'CHOP!', color: '#ffb347', grav: 0, big: m.id === myId });
+      break;
+    }
     case 'lancehit': {
       sfx.lanceHit(m.x, m.y);
       if (m.id === myId) shake = Math.max(shake, 5);

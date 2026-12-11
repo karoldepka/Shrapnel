@@ -14,7 +14,7 @@ function updateRemotes(dt) {
 }
 
 // projectile type -> its weapon (for how strongly gravity pulls it, which can be tuned)
-const PROJ_WEAPON = Object.fromEntries([['pellet', 'shotgun'], ['bullet', 'mg'], ['slug', 'sniper'], ['mini', 'rockets'], ['drill', 'drill'], ['rocket', 'bazooka'], ['grenade', 'grenade'], ['cluster', 'cluster'], ['molotov', 'molotov'], ['napalm', 'napalm'], ['mine', 'mine'], ['sticky', 'sticky'], ['dynamite', 'dynamite'], ['mudball', 'mudball'], ['hopper', 'hopper'], ['vortex', 'vortex'], ['spike', 'caltrops']].map(([t, k]) => [t, WEAPONS.find((w) => w.key === k)]));
+const PROJ_WEAPON = Object.fromEntries([['pellet', 'shotgun'], ['bullet', 'mg'], ['slug', 'sniper'], ['mini', 'rockets'], ['drill', 'drill'], ['rocket', 'bazooka'], ['grenade', 'grenade'], ['cluster', 'cluster'], ['molotov', 'molotov'], ['napalm', 'napalm'], ['mine', 'mine'], ['sticky', 'sticky'], ['dynamite', 'dynamite'], ['mudball', 'mudball'], ['hopper', 'hopper'], ['vortex', 'vortex'], ['spike', 'caltrops'], ['axe', 'axe']].map(([t, k]) => [t, WEAPONS.find((w) => w.key === k)]));
 function updateProjs(dt) {
   const nowT = performance.now();
   for (const p of projs.values()) {

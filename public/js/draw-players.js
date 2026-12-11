@@ -1,6 +1,17 @@
 // Shrapnel client – Drawing players: weapons, ninjas, name tags, flags, shields and power-up auras.
 'use strict';
 
+// Viking throwing axe: wooden haft along +x, the bearded iron head at the far end with its edge toward -y
+function drawAxeShape() {
+  ctx.fillStyle = '#8a5a2b'; ctx.fillRect(-9, -1, 20, 2); // haft
+  ctx.fillStyle = '#4a2e14'; ctx.fillRect(-9, -1.25, 4.5, 2.5); // leather grip
+  ctx.fillStyle = '#8f98a3'; // head: socket round the haft, the blade sweeping up and back into a beard
+  ctx.beginPath(); ctx.moveTo(6, 1.6); ctx.lineTo(6, -2); ctx.quadraticCurveTo(4.6, -5, 2.4, -8.2);
+  ctx.quadraticCurveTo(8, -9.2, 12.4, -6.6); ctx.quadraticCurveTo(10.2, -3.4, 10.4, 1.6); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#eef2f6'; ctx.lineWidth = 0.9; // honed edge
+  ctx.beginPath(); ctx.moveTo(2.8, -8.2); ctx.quadraticCurveTo(8, -9.1, 12.1, -6.7); ctx.stroke();
+}
+
 function drawWeapon(wi, aim, facing) {
   if (wi < 0) return; // nothing in hand (the raised scutum is drawn on its own)
   ctx.save();
@@ -115,6 +126,9 @@ function drawWeapon(wi, aim, facing) {
     ctx.fillStyle = '#5a3a1a'; ctx.fillRect(-1, -1.4, 4, 2.8);
     ctx.fillStyle = '#d9b04a'; ctx.fillRect(3, -1.8, 1.2, 3.6);
     ctx.fillStyle = '#d8dde4'; ctx.beginPath(); ctx.moveTo(19, -1.1); ctx.lineTo(24.5, 0); ctx.lineTo(19, 1.1); ctx.closePath(); ctx.fill();
+  } else if (key === 'axe') { // held by the end of the haft, blade up
+    ctx.translate(4, 0);
+    drawAxeShape();
   } else if (key === 'caltrops') {
     ctx.strokeStyle = '#c9ced6'; ctx.lineWidth = 1.3;
     for (const [cx, cy] of [[6, 1], [11, -1], [12, 3]]) for (let k = 0; k < 3; k++) { const a = (k * TAU) / 3 + cx; ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * 2.8, cy + Math.sin(a) * 2.8); ctx.stroke(); }

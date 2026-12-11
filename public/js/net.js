@@ -308,11 +308,11 @@ function onSnap(m) {
 
   const pseen = new Set();
   for (const q of m.pr) {
-    const [id, type, x, y, vx, vy, fuse, owner, flag] = q;
+    const [id, type, x, y, vx, vy, fuse, owner, flag, rot] = q;
     pseen.add(id);
     let p = projs.get(id);
     if (!p) { p = { id, type, x, y }; projs.set(id, p); }
-    p.tx = x; p.ty = y; p.tvx = vx; p.tvy = vy; p.t = nowT; p.fuse = fuse; p.owner = owner; p.flag = flag || 0;
+    p.tx = x; p.ty = y; p.tvx = vx; p.tvy = vy; p.t = nowT; p.fuse = fuse; p.owner = owner; p.flag = flag || 0; p.rot = rot || 0;
   }
   for (const id of projs.keys()) if (!pseen.has(id)) projs.delete(id);
 

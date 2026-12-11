@@ -18,7 +18,7 @@ function snapshot() {
   return {
     t: 'snap',
     p: ps,
-    pr: projectiles.map((q) => [q.id, q.type === 'vortexDone' ? 'vortex' : q.type, r1(q.x), r1(q.y), r1(q.vx), r1(q.vy), q.fuse ? r1(q.fuse - q.age) : -1, q.owner, q.flag || 0]),
+    pr: projectiles.map((q) => [q.id, q.type === 'vortexDone' ? 'vortex' : q.type, r1(q.x), r1(q.y), r1(q.vx), r1(q.vy), q.fuse ? r1(q.fuse - q.age) : -1, q.owner, q.flag || 0, ...(q.type === 'axe' && q.stuck ? [Math.round(q.rot * 100) / 100] : [])]),
     cr: crates.map((c) => [c.id, r1(c.x), r1(c.y), c.landed ? 1 : 0]),
     gm: S.hasGems(mode) ? gems.map((g) => [g.id, r1(g.x), r1(g.y), g.v, g.embedded ? 1 : 0, g.spill ? 1 : 0, g.chute ? 1 : 0]) : null,
     fg: mode === 'ctf' ? flags.map((f) => [f.team, r1(f.x), r1(f.y), f.carrier, f.home ? 1 : 0, r1(f.hx), r1(f.hy)]) : null,

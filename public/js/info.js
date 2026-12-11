@@ -25,6 +25,7 @@ const WEAPON_TIPS = {
   scutum: 'Hold: a Roman shield toward the mouse sends shots back.',
   berserk: '10 s rage: +5 HP/s, +5% damage a second; damage kept till next kill.',
   lance: 'Lower the lance and charge: 60 damage to everyone in your way.',
+  axe: 'Hold to throw further. Hits hard (more on the head), sticks in the ground.',
 };
 // random events (the server starts them; see server.js)
 const EVENT_INFO = {

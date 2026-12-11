@@ -1,4 +1,4 @@
-// Shrapnel server – Digging, and moving projectiles: missiles, bullets, mines, boomerangs, vortexes; weapon heat; health regen.
+// Shrapnel server – Digging, and moving projectiles: missiles, bullets, mines, boomerangs, axes, vortexes; weapon heat; health regen.
 'use strict';
 
 const DIG_RADIUS = 10;
@@ -81,7 +81,7 @@ function detonate(pr, victim) {
     broadcast({ t: 'fx', k: 'vortex', x: Math.round(pr.x), y: Math.round(pr.y) });
     return;
   }
-  if (pr.type === 'boomerang' || pr.type === 'spike') { pr.dead = true; return; }
+  if (pr.type === 'boomerang' || pr.type === 'spike' || pr.type === 'axe') { pr.dead = true; return; }
   if (pr.type === 'mudball') {
     pr.dead = true;
     const x = Math.round(pr.x - pr.vx * 0.01), y = Math.round(pr.y - pr.vy * 0.01), r = WEAPONS[MUD].radius;
@@ -129,6 +129,7 @@ function updateProjectiles(dt) {
     if (pr.stuck) {
       if (terrain.circleHit(pr.x, pr.y, 5)) { pr.vx = 0; pr.vy = 0; continue; }
       pr.stuck = false; // the ground went away: fall again
+      if (pr.type === 'axe') { pr.spent = true; pr.flag = 0; }
     }
     if (pr.type === 'boomerang') steerBoomerang(pr, dt);
     if (pr.dead) continue;
@@ -140,11 +141,12 @@ function updateProjectiles(dt) {
     for (let i = 0; i < steps; i++) {
       const nx = pr.x + sx, ny = pr.y + sy;
       if (shields.length && shieldProjectile(pr, nx, ny, shields)) break;
-      if (sentries.length && pr.age > 0.02 && (pr.contact || pr.type === 'ricochet')) {
+      if (sentries.length && pr.age > 0.02 && (pr.contact || pr.type === 'ricochet' || (pr.type === 'axe' && !pr.spent))) {
         const st = sentryAt(nx, ny, 1);
         if (st && st.id !== pr.sentry) {
           pr.x = nx; pr.y = ny;
-          if (pr.type === 'bullet' || pr.type === 'slug' || pr.type === 'ricochet') damageSentry(st, pr.damage, pr.owner);
+          if (pr.type === 'bullet' || pr.type === 'slug' || pr.type === 'ricochet' || pr.type === 'axe') damageSentry(st, pr.damage, pr.owner);
+          if (pr.type === 'axe') { axeGlance(pr); broadcast({ t: 'fx', k: 'bounce', x: Math.round(nx), y: Math.round(ny) }); break; }
           detonate(pr); break;
         }
       }
@@ -189,6 +191,16 @@ function updateProjectiles(dt) {
           impact(q, (pr.vx / sp) * 120, (pr.vy / sp) * 120 - 50, dmg, pr.owner, 'boomerang');
         }
       }
+      if (pr.type === 'axe' && !pr.spent) {
+        const own = players.get(pr.owner);
+        let victim = null;
+        for (const q of players.values()) {
+          if (!q.alive || (q.id === pr.owner && pr.age < 0.4)) continue;
+          if (q.id !== pr.owner && own && S.isTeamMode(mode) && !cfg.ff && q.team === own.team) continue; // flies past teammates
+          if (Math.hypot(q.x - nx, q.y - ny) < C.PLAYER_R + 4) { victim = q; break; }
+        }
+        if (victim) { pr.x = nx; pr.y = ny; axeHit(pr, victim); break; }
+      }
       if (pr.type === 'drill' && terrain.solid(nx, ny) && terrain.matAt(nx, ny) < 2) { // bore on through soil and stone
         pr.drillT += dt / steps; pr.carveAcc += Math.hypot(sx, sy);
         if (pr.carveAcc >= 7) { pr.carveAcc = 0; carveOnly(nx, ny, 9, 3); }
@@ -231,7 +243,12 @@ function updateProjectiles(dt) {
           for (let k = 0; k < 6 && terrain.solid(pr.x, pr.y); k++) { pr.x += n.x * 2; pr.y += n.y * 2; }
           break;
         }
-        if (pr.stick) { pr.stuck = true; pr.vx = 0; pr.vy = 0; pr.flag = pr.flag || 1; if (pr.type === 'sticky') broadcast({ t: 'fx', k: 'stick', x: pr.x, y: pr.y }); break; }
+        if (pr.type === 'axe' && !pr.spent && terrain.matAt(nx, ny) < 2) { // bites in, blade first
+          pr.stuck = true; pr.flag = 1; pr.rot = Math.atan2(pr.vy, pr.vx); pr.vx = 0; pr.vy = 0;
+          broadcast({ t: 'fx', k: 'chop', x: Math.round(nx), y: Math.round(ny) });
+          break;
+        }
+        if (pr.stick && pr.type !== 'axe') { pr.stuck = true; pr.vx = 0; pr.vy = 0; pr.flag = pr.flag || 1; if (pr.type === 'sticky') broadcast({ t: 'fx', k: 'stick', x: pr.x, y: pr.y }); break; }
         // bounce
         const n = terrain.normalAt(nx, ny, 4);
         const vn = pr.vx * n.x + pr.vy * n.y;
@@ -241,6 +258,10 @@ function updateProjectiles(dt) {
           pr.vx *= C.PROJ_BOUNCE_KEEP; pr.vy *= C.PROJ_BOUNCE_KEEP;
         }
         if ((pr.type === 'spike' || pr.type === 'mine') && Math.hypot(pr.vx, pr.vy) < 70) { pr.stuck = true; pr.vx = 0; pr.vy = 0; pr.flag = pr.flag || 1; }
+        if (pr.type === 'axe') {
+          if (!pr.spent) { pr.spent = true; broadcast({ t: 'fx', k: 'bounce', x: Math.round(nx), y: Math.round(ny) }); } // glanced off steel
+          if (Math.hypot(pr.vx, pr.vy) < 90) { pr.stuck = true; pr.vx = 0; pr.vy = 0; pr.flag = 2; pr.rot = 0; } // lies on the ground
+        }
         // nudge out of terrain
         for (let k = 0; k < 4 && terrain.solid(pr.x, pr.y); k++) { pr.x += n.x; pr.y += n.y; }
         break;
@@ -276,6 +297,23 @@ const HOPPER = WEAPONS.findIndex((w) => w.key === 'hopper');
 const DRILL = WEAPONS.findIndex((w) => w.key === 'drill');
 const VORTEX = WEAPONS.findIndex((w) => w.key === 'vortex');
 const BOOMERANG = WEAPONS.findIndex((w) => w.key === 'boomerang');
+
+// Throwing axe: a direct hit (more above the shoulders), then the axe glances off and drops.
+function axeHit(pr, victim) {
+  const x = Math.round(pr.x), y = Math.round(pr.y);
+  let dmg = now() - victim.spawnedAt < 1500 ? 0 : pr.damage;
+  if (dmg > 0 && pr.head && pr.y < victim.y - 2.5) { dmg = Math.round(dmg * pr.head); broadcast({ t: 'fx', k: 'head', x, y, id: victim.id, by: pr.owner }); }
+  const sp = Math.hypot(pr.vx, pr.vy) || 1, ux = pr.vx / sp, uy = pr.vy / sp;
+  broadcast({ t: 'boom', x, y, r: 0, k: 4, h: dmg > 0 ? [[victim.id, dmg]] : [] });
+  broadcast({ t: 'fx', k: 'axehit', x, y, id: pr.owner, f: ux >= 0 ? 1 : -1 });
+  impact(victim, ux * pr.knock, uy * pr.knock * 0.5 - 120, dmg, pr.owner, 'axe');
+  axeGlance(pr);
+}
+// knocked back off whatever it hit; harmless from now on
+function axeGlance(pr) {
+  pr.spent = true;
+  pr.vx *= -0.2; pr.vy = -Math.abs(pr.vy) * 0.2 - 120;
+}
 
 // The boomerang curves round and homes back to its thrower after a moment; caught = gone.
 function steerBoomerang(pr, dt) {

@@ -132,6 +132,7 @@ function handleFire(p, msg) {
   else if (w.key === 'molotov') spawnProjectile(Object.assign(base, { type: 'molotov', grav: w.grav, contact: true, armAt: 0.05 }));
   else if (w.key === 'napalm') spawnProjectile(Object.assign(base, { type: 'napalm', grav: w.grav, contact: true, armAt: 0.05 }));
   else if (w.key === 'cluster') spawnProjectile(Object.assign(base, { type: 'cluster', grav: w.grav, bounce: w.bounce, fuse: w.fuse }));
+  else if (w.key === 'axe') spawnProjectile(Object.assign(base, { type: 'axe', grav: w.grav, bounce: w.bounce, stick: true, life: w.life, head: w.head, knock: w.knock }));
   broadcast({ t: 'fx', k: w.key === 'bazooka' ? 'launch' : 'throw', x: sx, y: sy, a: ang });
 }
 

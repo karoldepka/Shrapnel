@@ -57,6 +57,7 @@ const DEFLECT = WEAPONS.findIndex((w) => w.key === 'deflector');
 const SCUTUM = WEAPONS.findIndex((w) => w.key === 'scutum');
 const BERSERK = WEAPONS.findIndex((w) => w.key === 'berserk');
 const LANCE = WEAPONS.findIndex((w) => w.key === 'lance');
+const AXE = WEAPONS.findIndex((w) => w.key === 'axe');
 // steel (which stops railgun slugs and drills) between two points
 function steelBetween(T, x0, y0, x1, y1) {
   const d = Math.hypot(x1 - x0, y1 - y0);
@@ -80,7 +81,7 @@ const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) / 1.5;
 // Mirror of the server's projectile motion. Returns where it explodes and how close that is to the target.
 let WIND = 0; // current wind (px/s²), refreshed every tick: bots aim with it
 function simShot(T, ox, oy, ang, speed, w, tgt, self) {
-  const contact = w.key === 'bazooka' || w.key === 'molotov' || w.key === 'napalm';
+  const contact = w.key === 'bazooka' || w.key === 'molotov' || w.key === 'napalm' || w.key === 'axe';
   let bouncesLeft = contact ? w.bounces || 0 : 0; // tuned to bounce off the terrain before going off
   const grav = w.grav ?? 1, e = 1 + (w.bounce ?? 0.45);
   let x = ox + Math.cos(ang) * (R + 4), y = oy + Math.sin(ang) * (R + 4);
@@ -184,6 +185,8 @@ module.exports = function createBots(api) {
     if (dist > 450 && api.now() - lastAirstrike > 15000 && cdReady(p, AIRSTRIKE) && Math.random() < 0.25 && openSky(T, tgt.x, tgt.y)) { lastAirstrike = api.now(); consider(6.5, { w: AIRSTRIKE, angle: direct, power: 1 }); }
     // Artillery is worth the planning when nothing direct is good: the target is behind cover, or far.
     const artilleryValue = !los ? 9 : dist < 250 ? 3 : dist < 600 ? 6 : 6.5;
+    // vikings reach for their throwing axe first whenever there is a clean throw
+    if (p.skin === 3 && dist > 60 && dist < 650 && Math.random() < 0.6) { const axe = lob([AXE]); if (axe) return axe; }
     if (bestDirect && bestDirect.score >= artilleryValue) return bestDirect.plan;
     if (dist > 1100) return bestDirect ? bestDirect.plan : null;
 
@@ -191,41 +194,47 @@ module.exports = function createBots(api) {
     const order = !los ? (Math.random() < 0.5 ? [1, 3, 0] : [3, 1, 0]) : Math.random() < 0.7 ? [0, 1, 3] : [1, 0, 3];
     if (dist > 110 && dist < 650 && Math.random() < 0.3) order.unshift(MOLOTOV); // a fire bomb now and then
     if (dist > 160 && dist < 600 && Math.random() < 0.2) order.unshift(NAPALM); // or a carpet of napalm
-    for (const wi of order) {
-      if (!cdReady(p, wi)) continue;
-      const w = WEAPONS[wi];
-      const evalShot = (ang, pw) => {
-        const r = simShot(T, b.x, b.y, ang, w.minSpeed + (w.maxSpeed - w.minSpeed) * pw, w, tgt, b);
-        if (!r) return null;
-        if (Math.hypot(r.x - b.x, r.y - b.y) < (wi === MOLOTOV ? 90 : wi === NAPALM ? 150 : w.radius * 1.6)) return null; // would hurt itself
-        return r.d + pw * 3;
-      };
-      let best = null;
-      const N = 28;
-      for (let i = 0; i < N; i++) {
-        const ang = -Math.PI + ((i + 0.5) * 2 * Math.PI) / N;
-        if (Math.sin(ang) > 0.5) continue; // never lob straight down
-        for (const pw of [0.32, 0.5, 0.68, 0.84, 1]) {
-          const s = evalShot(ang, pw);
-          if (s !== null && (!best || s < best.s)) best = { s, ang, pw };
+    if (dist > 60 && dist < 700 && Math.random() < 0.12) order.unshift(AXE); // or an axe
+    return lob(order) || (bestDirect ? bestDirect.plan : null); // no artillery solution: fall back to the best direct option
+
+    // the first of these lobbed weapons (ready to fire) with a throw that lands on the target, simulated
+    function lob(order) {
+      for (const wi of order) {
+        if (!cdReady(p, wi)) continue;
+        const w = WEAPONS[wi];
+        const evalShot = (ang, pw) => {
+          const r = simShot(T, b.x, b.y, ang, w.minSpeed + (w.maxSpeed - w.minSpeed) * pw, w, tgt, b);
+          if (!r) return null;
+          if (Math.hypot(r.x - b.x, r.y - b.y) < (wi === MOLOTOV ? 90 : wi === NAPALM ? 150 : wi === AXE ? 40 : w.radius * 1.6)) return null; // would hurt itself
+          return r.d + pw * 3;
+        };
+        let best = null;
+        const N = 28;
+        for (let i = 0; i < N; i++) {
+          const ang = -Math.PI + ((i + 0.5) * 2 * Math.PI) / N;
+          if (Math.sin(ang) > 0.5) continue; // never lob straight down
+          for (const pw of [0.32, 0.5, 0.68, 0.84, 1]) {
+            const s = evalShot(ang, pw);
+            if (s !== null && (!best || s < best.s)) best = { s, ang, pw };
+          }
+        }
+        if (!best) continue;
+        // refine around the best coarse solution
+        const da = Math.PI / N;
+        for (let ia = -2; ia <= 2; ia++) {
+          for (let ip = -2; ip <= 2; ip++) {
+            const ang = best.ang + (ia * da) / 2, pw = Math.max(0, Math.min(1, best.pw + ip * 0.04));
+            const s = evalShot(ang, pw);
+            if (s !== null && s < best.s) best = { s, ang, pw };
+          }
+        }
+        const ok = (wi === 0 ? w.radius * 0.7 : wi === MOLOTOV ? 26 : wi === NAPALM ? 40 : wi === AXE ? 3 : w.radius * 0.8) * D.accept + 3; // the axe needs a direct hit
+        if (best.s < ok) {
+          return { w: wi, angle: best.ang + gauss() * D.aimErr, power: Math.max(0, Math.min(1, best.pw + gauss() * D.powErr)) };
         }
       }
-      if (!best) continue;
-      // refine around the best coarse solution
-      const da = Math.PI / N;
-      for (let ia = -2; ia <= 2; ia++) {
-        for (let ip = -2; ip <= 2; ip++) {
-          const ang = best.ang + (ia * da) / 2, pw = Math.max(0, Math.min(1, best.pw + ip * 0.04));
-          const s = evalShot(ang, pw);
-          if (s !== null && s < best.s) best = { s, ang, pw };
-        }
-      }
-      const ok = (wi === 0 ? w.radius * 0.7 : wi === MOLOTOV ? 26 : wi === NAPALM ? 40 : w.radius * 0.8) * D.accept + 3;
-      if (best.s < ok) {
-        return { w: wi, angle: best.ang + gauss() * D.aimErr, power: Math.max(0, Math.min(1, best.pw + gauss() * D.powErr)) };
-      }
+      return null;
     }
-    return bestDirect ? bestDirect.plan : null; // no artillery solution: fall back to the best direct option
   }
 
   // ------------------------------------------------------------ movement helpers

@@ -261,6 +261,11 @@ function drawProjectile(p) {
     ctx.fillStyle = '#e0b43a'; ctx.beginPath(); ctx.moveTo(2, -2.6); ctx.lineTo(8, 0); ctx.lineTo(2, 2.6); ctx.fill();
     ctx.strokeStyle = '#8a6a1a'; ctx.lineWidth = 0.7; const sh = (time * 40) % 2;
     for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.moveTo(2.5 + k * 2 + sh, -2 + k * 0.6); ctx.lineTo(3.5 + k * 2 + sh, 2 - k * 0.6); ctx.stroke(); }
+  } else if (p.type === 'axe') {
+    if (p.flag === 1) { ctx.rotate(p.rot + Math.PI / 2); ctx.translate(-7.5, 10); } // bitten in blade first, the haft sticking out
+    else if (p.flag === 2) ctx.translate(0, 2); // lying on the ground
+    else { ctx.rotate((p.tvx >= 0 ? 1 : -1) * (time * 19 + p.id)); ctx.translate(-8, 3); } // end over end round the head
+    drawAxeShape();
   } else if (p.type === 'boomerang') {
     ctx.rotate(time * 22);
     ctx.strokeStyle = '#c98a3a'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';

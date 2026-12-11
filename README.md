@@ -51,6 +51,7 @@ Open http://localhost:3000. Other players on your network join with the `network
 - **Airstrike**: bombs rain down onto the cursor's position. Everyone sees a warning marker and hears the whistle first. Long cooldown.
 - **Drill missile**: bores through soil and stone for about a second, then explodes (or when it hits someone).
 - **Boomerang**: curves out and comes back to you, hitting everyone it passes.
+- **Throwing Axe**: a Viking axe thrown end over end (hold to throw further). A direct hit does 44 damage (x1.5 above the shoulders, like a headshot) and knocks the victim back; the axe then drops. It bites into soil and stone where it lands and stays stuck there for a few seconds; steel makes it glance off. Wind pushes it. Viking bots prefer it.
 - **Vortex grenade**: bounces, then opens a vortex that pulls in players and crystals for 2 s before imploding.
 - **Tesla coil**: lightning to the nearest enemy you're aiming roughly at, chaining on to two more nearby.
 - **Teleporter**: jump to the cursor (up to 650 px away, into free space).
