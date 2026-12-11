@@ -51,7 +51,7 @@
   };
 
   const WEAPONS = [
-    { key: 'bazooka', name: 'Bazooka', charge: true, minSpeed: 280, maxSpeed: 1000, cooldown: 0.9, radius: 32, damage: 45 },
+    { key: 'bazooka', name: 'Bazooka', charge: true, minSpeed: 280, maxSpeed: 1000, cooldown: 0.585, radius: 32, damage: 45 },
     { key: 'grenade', name: 'Grenade', charge: true, minSpeed: 200, maxSpeed: 780, cooldown: 1.0, radius: 36, damage: 50, fuse: 2.6 },
     { key: 'shotgun', name: 'Shotgun', charge: false, auto: true, speed: 1500, pellets: 6, spread: 0.13, cooldown: 0.75, radius: 7, damage: 10 },
     { key: 'cluster', name: 'Cluster Bomb', short: 'Cluster', charge: true, minSpeed: 200, maxSpeed: 740, cooldown: 1.8, radius: 24, damage: 25, fuse: 2.0, bomblets: 6, bombletRadius: 18, bombletDamage: 16 },
